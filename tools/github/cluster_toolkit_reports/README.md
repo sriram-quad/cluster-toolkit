@@ -1,6 +1,6 @@
 # Cluster Toolkit Unified Reports Dashboard
 
-Automates the weekday (Monday–Friday, 5:00 PM Asia/Kolkata / 11:30 UTC)
+Automates the daily (Monday–Sunday, 4:00 PM Asia/Kolkata / 10:30 UTC)
 **Cluster Toolkit Reports** suite for `GoogleCloudPlatform/cluster-toolkit`
 using only the Python 3 standard library (zero third-party dependencies).
 

@@ -16,12 +16,12 @@
 name: Cluster Toolkit Unified Reports Dashboard
 
 # [AUTO SCHEDULE]
-# Runs automatically every weekday (Monday-Friday) at 11:30 UTC (5:00 PM Asia/Kolkata).
+# Runs automatically every day (Monday-Sunday) at 10:30 UTC (4:00 PM Asia/Kolkata).
 # Also supports manual one-click runs from the Actions tab (workflow_dispatch).
 # yamllint disable-line rule:truthy
 on:
   schedule:
-  - cron: "30 11 * * 1-5"  # Mon-Fri 5:00 PM Asia/Kolkata (11:30 UTC)
+  - cron: "30 10 * * *"  # Daily 4:00 PM Asia/Kolkata (10:30 UTC)
   workflow_dispatch:
     inputs:
       min_age_days:
