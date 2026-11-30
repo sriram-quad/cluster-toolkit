@@ -2006,12 +2006,32 @@ def build_chat_message(snap: dict) -> str:
 
     for item in rows:
         last_act = item.get("last_action_iso") or item.get("last_action_on", "-")
+        ci = item.get("ci_summary") or {}
+        ci_line = "No checks reported"
+        if ci.get("total"):
+            parts = []
+            if ci.get("failed"):
+                parts.append(f"{ci['failed']} failing")
+            if ci.get("pending"):
+                parts.append(f"{ci['pending']} queued")
+            if ci.get("neutral"):
+                parts.append(f"{ci['neutral']} neutral")
+            if ci.get("passed"):
+                parts.append(f"{ci['passed']} successful")
+            ci_line = f"{', '.join(parts)} ({ci['total']} total)"
+            fnames = ci.get("failed_names") or []
+            if fnames:
+                extra = ci["failed"] - min(5, len(fnames))
+                ci_line += f" — Failed: {', '.join(fnames[:5])}" + (
+                    f" +{extra} more" if extra > 0 else ""
+                )
         lines.extend(
             [
                 f"PR ID : [{item['pr_id']}]({item['url']})",
                 f"Title : {item['title']}",
                 f"Author : {item['author']}",
                 f"Last action taken on : {last_act}",
+                f"CI Checks : {ci_line}",
                 f"Status : {item['status']}",
                 "",
             ]

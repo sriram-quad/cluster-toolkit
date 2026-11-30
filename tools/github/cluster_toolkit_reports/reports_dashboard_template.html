@@ -340,6 +340,9 @@
                   <div id="prFilterPills" class="flex flex-wrap items-center gap-1.5"></div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" id="toggleAllChecksBtn" onclick="toggleAllPrChecks()"
+                    class="px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition hover:opacity-90"
+                    style="background-color: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border);">Show All Checks ▾</button>
                   <select id="prSort" onchange="renderPrTable()"
                     class="px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer focus:outline-none"
                     style="background-color: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border);">
@@ -406,8 +409,8 @@
                   <tr class="text-[11px] font-semibold border-b" style="background-color: var(--bg-subtle); color: var(--text-secondary); border-color: var(--border);">
                     <th class="py-3 px-5 w-28">PR</th>
                     <th class="py-3 px-3 min-w-[230px]">Title &amp; Author</th>
-                    <th class="py-3 px-3 min-w-[300px]">Status &amp; Description</th>
-                    <th class="py-3 px-3 w-44">CI Checks</th>
+                    <th class="py-3 px-3 min-w-[280px]">Status &amp; Description</th>
+                    <th class="py-3 px-3 min-w-[230px]">PR Checks (Live CI)</th>
                     <th class="py-3 px-3 w-48">Next Owner</th>
                     <th class="py-3 px-4 w-8 text-right"></th>
                   </tr>
@@ -763,6 +766,7 @@
       drawerCheckBucket: 'all',
       drawerCheckApp: 'all',
       drawerCheckQuery: '',
+      expandedChecks: {},
       csState: 'open',
       csSev: 'all',
       csRule: 'all',
@@ -2109,41 +2113,228 @@
       renderDrawerChecksList();
     }
 
+    function ghCheckSummaryMeta(ck) {
+      const parts = [];
+      if (ck.failed) parts.push(`${ck.failed} failing`);
+      if (ck.pending) parts.push(`${ck.pending} queued`);
+      if (ck.neutral) parts.push(`${ck.neutral} neutral`);
+      if (ck.passed) parts.push(`${ck.passed} successful`);
+      let sub = 'No checks reported';
+      if (parts.length === 1) sub = `${parts[0]} check${ck.total === 1 ? '' : 's'}`;
+      else if (parts.length === 2) sub = `${parts[0]} and ${parts[1]} checks`;
+      else if (parts.length > 2) sub = `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]} checks`;
+
+      if (ck.failed > 0) {
+        return {
+          title: 'Some checks were not successful',
+          sub,
+          tone: 'failed',
+          circleBg: '#dc2626',
+          circleIcon: '<svg class="w-3.5 h-3.5 text-white" viewBox="0 0 16 16" fill="currentColor"><path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06Z"/></svg>'
+        };
+      }
+      if (ck.pending > 0) {
+        return {
+          title: 'Checks are queued or in progress',
+          sub,
+          tone: 'pending',
+          circleBg: '#d97706',
+          circleIcon: '<svg class="w-3.5 h-3.5 text-white" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="8" r="4"/></svg>'
+        };
+      }
+      return {
+        title: 'All checks have passed',
+        sub,
+        tone: 'passed',
+        circleBg: '#059669',
+        circleIcon: '<svg class="w-3.5 h-3.5 text-white" viewBox="0 0 16 16" fill="currentColor"><path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z"/></svg>'
+      };
+    }
+
+    function ghCheckIconSvg(bucket) {
+      if (bucket === 'failed') {
+        return '<svg class="w-4 h-4 shrink-0" style="color:#dc2626;" viewBox="0 0 16 16" fill="currentColor"><path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06Z"/></svg>';
+      }
+      if (bucket === 'passed') {
+        return '<svg class="w-4 h-4 shrink-0" style="color:#059669;" viewBox="0 0 16 16" fill="currentColor"><path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z"/></svg>';
+      }
+      if (bucket === 'pending') {
+        return '<svg class="w-3.5 h-3.5 shrink-0" style="color:#d97706;" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="8" r="4.5"/></svg>';
+      }
+      return '<svg class="w-4 h-4 shrink-0" style="color:var(--text-muted);" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1ZM2.5 8a5.5 5.5 0 0 1 8.82-4.38L3.62 11.32A5.47 5.47 0 0 1 2.5 8Zm1.18 4.38 7.7-7.7A5.5 5.5 0 0 1 3.68 12.38Z"/></svg>';
+    }
+
+    function ghAppTagHtml(appName) {
+      const a = appName || 'Checks';
+      if (a.toLowerCase().includes('cloud build')) {
+        return '<span class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold pill-blue shrink-0" title="Google Cloud Build">Cloud Build</span>';
+      }
+      if (a.toLowerCase().includes('actions')) {
+        return '<span class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold pill-purple shrink-0" title="GitHub Actions">Actions</span>';
+      }
+      if (a.toLowerCase().includes('cla')) {
+        return '<span class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold pill-green shrink-0" title="Google CLA">Google CLA</span>';
+      }
+      return `<span class="px-1.5 py-0.5 rounded text-[9.5px] font-semibold pill-slate shrink-0">${esc(a)}</span>`;
+    }
+
+    function ghCheckRowHtml(run) {
+      const desc = run.description || (run.bucket === 'failed'
+        ? `Failed${run.duration ? ' in ' + run.duration : ''}`
+        : (run.bucket === 'passed'
+          ? `Successful${run.duration ? ' in ' + run.duration : ''}`
+          : (run.bucket === 'pending'
+            ? (run.status === 'queued' ? 'Queued — Waiting for runner or /gcbrun approval' : 'In progress…')
+            : `${(run.conclusion || 'Neutral').replace(/_/g, ' ')}`)));
+      const primaryUrl = run.url || run.details_url || '';
+      const buildUrl = (run.details_url && run.details_url !== primaryUrl) ? run.details_url : '';
+      return `<div class="flex items-center justify-between gap-3 py-2 px-3.5 text-xs transition t-row" style="background-color:var(--bg-surface);">
+        <div class="flex items-center gap-2.5 min-w-0 flex-1">
+          ${ghCheckIconSvg(run.bucket)}
+          ${ghAppTagHtml(run.app)}
+          <div class="min-w-0 flex-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+            <span class="font-semibold truncate max-w-full" style="color:var(--text-primary);" title="${esc(run.name)}">${esc(run.name)}</span>
+            <span class="text-[11px] truncate" style="color:var(--text-secondary);" title="${esc(desc)}">— ${esc(desc)}</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-2.5 shrink-0 text-[11px]">
+          ${run.completed_at ? `<span class="font-mono text-[10px] hidden sm:inline" style="color:var(--text-muted);">${esc(fmtPrettyIso(run.completed_at))}</span>` : ''}
+          ${buildUrl ? `<a href="${esc(buildUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="font-medium hover:underline" style="color:var(--text-secondary);">Build ↗</a>` : ''}
+          ${primaryUrl ? `<a href="${esc(primaryUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="font-semibold hover:underline" style="color:var(--accent);">Details</a>` : ''}
+        </div>
+      </div>`;
+    }
+
+    function filterCheckRuns(runs, bkt, app, q) {
+      return (runs || []).filter(run => {
+        if (bkt && bkt !== 'all' && run.bucket !== bkt) return false;
+        if (app && app !== 'all' && (run.app || 'Checks') !== app) return false;
+        if (q) {
+          const hay = `${run.name || ''} ${run.app || ''} ${run.description || ''} ${run.conclusion || ''} ${run.status || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function toggleInlineChecks(num) {
+      const k = String(num);
+      if (st.expandedChecks[k]) delete st.expandedChecks[k];
+      else st.expandedChecks[k] = { bucket: 'all', app: 'all', query: '' };
+      renderPrTable();
+    }
+
+    function toggleAllPrChecks() {
+      const visible = getFilteredPrRows();
+      const anyClosed = visible.some(r => !st.expandedChecks[String(r.number)] && getPrChecks(r.number, r).total > 0);
+      if (anyClosed) {
+        visible.forEach(r => {
+          if (getPrChecks(r.number, r).total > 0 && !st.expandedChecks[String(r.number)]) {
+            st.expandedChecks[String(r.number)] = { bucket: 'all', app: 'all', query: '' };
+          }
+        });
+      } else {
+        st.expandedChecks = {};
+      }
+      renderPrTable();
+    }
+
+    function setInlineCheckFilter(num, field, val) {
+      const k = String(num);
+      if (!st.expandedChecks[k]) st.expandedChecks[k] = { bucket: 'all', app: 'all', query: '' };
+      st.expandedChecks[k][field] = field === 'query' ? (val || '').trim().toLowerCase() : (val || 'all');
+      refreshInlineChecksList(num);
+      if (field === 'bucket') {
+        document.querySelectorAll(`[data-inl-bkt="${num}"]`).forEach(btn => {
+          const on = btn.getAttribute('data-bkt-val') === st.expandedChecks[k].bucket;
+          btn.classList.toggle('pill-blue', on);
+          btn.classList.toggle('pill-slate', !on);
+        });
+      }
+    }
+
+    function refreshInlineChecksList(num) {
+      const host = document.getElementById(`inlineChecksList_${num}`);
+      const cnt = document.getElementById(`inlineChecksCnt_${num}`);
+      if (!host) return;
+      const ck = getPrChecks(num);
+      const f = st.expandedChecks[String(num)] || { bucket: 'all', app: 'all', query: '' };
+      const list = filterCheckRuns(ck.runs, f.bucket, f.app, f.query);
+      if (cnt) cnt.textContent = `Showing ${list.length} of ${ck.runs.length} checks`;
+      host.innerHTML = list.length
+        ? list.map(ghCheckRowHtml).join('')
+        : '<div class="py-6 text-center text-xs" style="color:var(--text-secondary);">No checks match this filter.</div>';
+    }
+
+    function inlineChecksRowHtml(r, ck) {
+      const f = st.expandedChecks[String(r.number)] || { bucket: 'all', app: 'all', query: '' };
+      const meta = ghCheckSummaryMeta(ck);
+      const runs = ck.runs || [];
+      const filtered = filterCheckRuns(runs, f.bucket, f.app, f.query);
+      const appCounts = {};
+      runs.forEach(run => { const a = run.app || 'Checks'; appCounts[a] = (appCounts[a] || 0) + 1; });
+      const appOpts = Object.entries(appCounts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+      const bktPills = [
+        ['all', `All (${runs.length})`],
+        ['failed', `Failing (${ck.failed})`],
+        ['pending', `Queued (${ck.pending})`],
+        ['neutral', `Neutral (${ck.neutral})`],
+        ['passed', `Successful (${ck.passed})`]
+      ];
+      return `<tr style="background-color:var(--bg-canvas);">
+        <td colspan="6" class="px-5 py-3.5">
+          <div class="rounded-xl border overflow-hidden shadow-sm" style="background-color:var(--bg-surface); border-color:var(--border-strong);">
+            <!-- Exact GitHub PR Checks Header Banner -->
+            <div class="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-3" style="background-color:var(--bg-subtle); border-color:var(--border);">
+              <div class="flex items-center gap-3 min-w-0">
+                <span class="w-7 h-7 rounded-full inline-flex items-center justify-center shrink-0" style="background-color:${meta.circleBg};">${meta.circleIcon}</span>
+                <div class="min-w-0">
+                  <div class="text-xs font-bold" style="color:var(--text-primary);">${esc(meta.title)}</div>
+                  <div class="text-[11px]" style="color:var(--text-secondary);">${esc(meta.sub)} · <span class="font-mono">${esc(r.pr_id)}</span></div>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <a href="${esc(r.url)}/checks" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold hover:underline" style="color:var(--accent);">Open on GitHub ↗</a>
+                <button type="button" onclick="toggleInlineChecks(${r.number})" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition" style="background-color:var(--bg-surface); color:var(--text-primary); border:1px solid var(--border);">Hide all checks ▴</button>
+              </div>
+            </div>
+            <!-- Filter + Search Bar -->
+            <div class="px-4 py-2 border-b flex flex-wrap items-center justify-between gap-2" style="background-color:var(--bg-canvas); border-color:var(--border);">
+              <div class="flex flex-wrap items-center gap-1.5">
+                ${bktPills.map(([k, lbl]) => `<button type="button" data-inl-bkt="${r.number}" data-bkt-val="${k}" onclick="setInlineCheckFilter(${r.number}, 'bucket', '${k}')" class="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold transition ${f.bucket === k ? 'pill-blue' : 'pill-slate'}">${esc(lbl)}</button>`).join('')}
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input type="text" value="${esc(f.query)}" oninput="setInlineCheckFilter(${r.number}, 'query', this.value)" placeholder="Filter all ${runs.length} checks..."
+                  class="px-2.5 py-1 text-[11px] rounded-lg w-48 focus:outline-none focus:ring-2 focus:ring-blue-500/35"
+                  style="background-color:var(--bg-surface); color:var(--text-primary); border:1px solid var(--border);">
+                ${appOpts.length > 1 ? `<select onchange="setInlineCheckFilter(${r.number}, 'app', this.value)" class="px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer focus:outline-none"
+                  style="background-color:var(--bg-surface); color:var(--text-primary); border:1px solid var(--border);">
+                  <option value="all" ${f.app === 'all' ? 'selected' : ''}>All Sources (${runs.length})</option>
+                  ${appOpts.map(([a, c]) => `<option value="${esc(a)}" ${f.app === a ? 'selected' : ''}>${esc(a)} (${c})</option>`).join('')}
+                </select>` : ''}
+                <span id="inlineChecksCnt_${r.number}" class="text-[10.5px] font-semibold tabular-nums" style="color:var(--text-secondary);">Showing ${filtered.length} of ${runs.length} checks</span>
+              </div>
+            </div>
+            <!-- Complete GitHub-format Scrollable Check List -->
+            <div id="inlineChecksList_${r.number}" class="divide-y max-h-[340px] overflow-y-auto scrollbar-thin" style="border-color:var(--border);">
+              ${filtered.length ? filtered.map(ghCheckRowHtml).join('') : '<div class="py-6 text-center text-xs" style="color:var(--text-secondary);">No checks match this filter.</div>'}
+            </div>
+          </div>
+        </td>
+      </tr>`;
+    }
+
     function renderDrawerChecksList() {
       const host = document.getElementById('drawerChecksList');
       const cntEl = document.getElementById('drawerChecksMatchCount');
       if (!host || st.drawerPrNum == null) return;
       const ck = getPrChecks(st.drawerPrNum);
       const runs = ck.runs || [];
-      const filtered = runs.filter(run => {
-        if (st.drawerCheckBucket !== 'all' && run.bucket !== st.drawerCheckBucket) return false;
-        if (st.drawerCheckApp !== 'all' && (run.app || 'Checks') !== st.drawerCheckApp) return false;
-        if (st.drawerCheckQuery) {
-          const hay = `${run.name || ''} ${run.app || ''} ${run.conclusion || ''} ${run.status || ''}`.toLowerCase();
-          if (!hay.includes(st.drawerCheckQuery)) return false;
-        }
-        return true;
-      });
-      if (cntEl) cntEl.textContent = `Showing ${filtered.length} of ${runs.length} tests`;
-      host.innerHTML = filtered.length ? filtered.map(run => {
-        const pCls = run.bucket === 'failed' ? 'pill-crit' : (run.bucket === 'pending' ? 'pill-med' : (run.bucket === 'passed' ? 'pill-green' : 'pill-slate'));
-        const icon = run.bucket === 'failed' ? '✗' : (run.bucket === 'pending' ? '◷' : (run.bucket === 'passed' ? '✓' : '○'));
-        const iconColor = run.bucket === 'failed' ? '#dc2626' : (run.bucket === 'pending' ? '#d97706' : (run.bucket === 'passed' ? '#059669' : 'var(--text-muted)'));
-        const appTag = run.app ? `<span class="px-1.5 py-0 rounded text-[9px] font-medium pill-slate shrink-0">${esc(run.app)}</span>` : '';
-        const dtTag = run.completed_at ? `<span class="font-mono text-[9.5px] shrink-0" style="color:var(--text-muted);">${esc(fmtPrettyIso(run.completed_at))}</span>` : '';
-        return `<div class="flex items-center justify-between gap-2 text-[11px] py-2 px-2.5 rounded-lg border" style="background-color:var(--bg-canvas); border-color:var(--border);">
-          <div class="flex items-center gap-2 min-w-0">
-            <span class="font-bold shrink-0" style="color:${iconColor};">${icon}</span>
-            <span class="truncate font-mono text-[10.5px] font-medium" style="color:var(--text-primary);" title="${esc(run.name)}">${esc(run.name)}</span>
-          </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            ${appTag}
-            ${dtTag}
-            <span class="px-1.5 py-0 rounded text-[9.5px] font-semibold ${pCls}">${esc(run.conclusion || run.status)}</span>
-            ${run.url ? `<a href="${esc(run.url)}" target="_blank" rel="noopener noreferrer" class="text-[10px] font-semibold hover:underline" style="color:var(--accent);">Logs ↗</a>` : ''}
-          </div>
-        </div>`;
-      }).join('') : '<p class="text-[11px] py-8 text-center" style="color:var(--text-secondary);">No CI tests match these filters.</p>';
+      const filtered = filterCheckRuns(runs, st.drawerCheckBucket, st.drawerCheckApp, st.drawerCheckQuery);
+      if (cntEl) cntEl.textContent = `Showing ${filtered.length} of ${runs.length} checks`;
+      host.innerHTML = filtered.length
+        ? filtered.map(ghCheckRowHtml).join('')
+        : '<p class="text-[11px] py-8 text-center" style="color:var(--text-secondary);">No CI checks match these filters.</p>';
     }
 
     function openPrDrawer(num, tab = 'overview') {
@@ -2198,31 +2389,21 @@
           <div class="text-[11px] leading-relaxed line-clamp-2" style="color:var(--text-secondary);">${esc((cStats.latest.body || '').replace(/\s+/g, ' '))}</div>
         </div>` : '';
 
-        const failedRuns = (ck.runs || []).filter(x => x.bucket === 'failed');
-        const previewRuns = failedRuns.length ? failedRuns : (ck.runs || []).slice(0, 6);
-        const checksCard = ck.total > 0 ? `<div class="p-3.5 rounded-xl border space-y-2.5" style="border-color:var(--border);">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-[10px] font-semibold uppercase tracking-wider" style="color:var(--text-muted);">Live CI Check Runs (${ck.total} Tests)</span>
-            <button type="button" onclick="openPrDrawer(${num}, 'checks')" class="text-[11px] font-semibold hover:underline" style="color:var(--accent);">View all ${ck.total} tests →</button>
+        const ckMeta = ghCheckSummaryMeta(ck);
+        const checksCard = ck.total > 0 ? `<div class="rounded-xl border overflow-hidden" style="border-color:var(--border-strong);">
+          <div class="px-3.5 py-3 border-b flex flex-wrap items-center justify-between gap-2" style="background-color:var(--bg-subtle); border-color:var(--border);">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-7 h-7 rounded-full inline-flex items-center justify-center shrink-0" style="background-color:${ckMeta.circleBg};">${ckMeta.circleIcon}</span>
+              <div class="min-w-0">
+                <div class="text-xs font-bold" style="color:var(--text-primary);">${esc(ckMeta.title)}</div>
+                <div class="text-[10.5px]" style="color:var(--text-secondary);">${esc(ckMeta.sub)}</div>
+              </div>
+            </div>
+            <button type="button" onclick="openPrDrawer(${num}, 'checks')" class="text-[11px] font-semibold hover:underline shrink-0" style="color:var(--accent);">Filter all ${ck.total} checks →</button>
           </div>
-          <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
-            ${ck.failed ? `<button type="button" onclick="st.drawerCheckBucket='failed'; openPrDrawer(${num}, 'checks')" class="px-2 py-0.5 rounded-full pill-crit cursor-pointer">✗ ${ck.failed} Failed</button>` : ''}
-            <button type="button" onclick="st.drawerCheckBucket='passed'; openPrDrawer(${num}, 'checks')" class="px-2 py-0.5 rounded-full pill-green cursor-pointer">✓ ${ck.passed} Passed</button>
-            ${ck.pending ? `<button type="button" onclick="st.drawerCheckBucket='pending'; openPrDrawer(${num}, 'checks')" class="px-2 py-0.5 rounded-full pill-med cursor-pointer">◷ ${ck.pending} Pending</button>` : ''}
-            ${ck.neutral ? `<button type="button" onclick="st.drawerCheckBucket='neutral'; openPrDrawer(${num}, 'checks')" class="px-2 py-0.5 rounded-full pill-slate cursor-pointer">○ ${ck.neutral} Neutral</button>` : ''}
+          <div class="divide-y max-h-64 overflow-y-auto scrollbar-thin" style="border-color:var(--border);">
+            ${(ck.runs || []).map(ghCheckRowHtml).join('')}
           </div>
-          ${previewRuns.length ? `<div class="space-y-1 max-h-44 overflow-y-auto scrollbar-thin">
-            ${previewRuns.map(run => {
-              const pCls = run.bucket === 'failed' ? 'pill-crit' : (run.bucket === 'pending' ? 'pill-med' : (run.bucket === 'passed' ? 'pill-green' : 'pill-slate'));
-              return `<div class="flex items-center justify-between gap-2 text-[11px] py-1.5 px-2 rounded-lg" style="background-color:var(--bg-subtle);">
-                <span class="truncate font-mono text-[10px]" style="color:var(--text-primary);" title="${esc(run.name)}">${esc(run.name)}</span>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <span class="px-1.5 py-0 rounded text-[9px] font-semibold ${pCls}">${esc(run.conclusion || run.status)}</span>
-                  ${run.url ? `<a href="${esc(run.url)}" target="_blank" rel="noopener noreferrer" class="text-[10px] font-semibold hover:underline" style="color:var(--accent);">Logs ↗</a>` : ''}
-                </div>
-              </div>`;
-            }).join('')}
-          </div>` : ''}
         </div>` : '';
 
         const lbls = (d.labels && d.labels.length ? d.labels : (r.labels || '').split(',').map(x => x.trim()).filter(Boolean));
@@ -2261,38 +2442,47 @@
           </div>`;
       } else if (tab === 'checks') {
         const runs = ck.runs || [];
+        const ckMeta = ghCheckSummaryMeta(ck);
         const appCounts = {};
         runs.forEach(run => { const a = run.app || 'Checks'; appCounts[a] = (appCounts[a] || 0) + 1; });
         const appOpts = Object.entries(appCounts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
         const bktPills = [
           ['all', `All (${runs.length})`],
-          ['failed', `Failed (${ck.failed})`],
-          ['passed', `Passed (${ck.passed})`],
-          ['pending', `Pending (${ck.pending})`],
-          ['neutral', `Neutral (${ck.neutral})`]
+          ['failed', `Failing (${ck.failed})`],
+          ['pending', `Queued (${ck.pending})`],
+          ['neutral', `Neutral (${ck.neutral})`],
+          ['passed', `Successful (${ck.passed})`]
         ];
         contentHtml = `
-          <div class="grid grid-cols-4 gap-2 text-center">
-            <div class="p-2.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Failed</div><div class="text-base font-bold tabular-nums text-rose-600">${ck.failed}</div></div>
-            <div class="p-2.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Passed</div><div class="text-base font-bold tabular-nums text-emerald-600">${ck.passed}</div></div>
-            <div class="p-2.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Pending</div><div class="text-base font-bold tabular-nums text-amber-600">${ck.pending}</div></div>
-            <div class="p-2.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Total Tests</div><div class="text-base font-bold tabular-nums" style="color:var(--text-primary);">${ck.total}</div></div>
-          </div>
-          <div class="flex flex-wrap items-center gap-1.5">
-            ${bktPills.map(([k, lbl]) => `<button type="button" data-ckbkt="${k}" onclick="setDrawerCheckBucket('${k}')" class="px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition ${st.drawerCheckBucket === k ? 'pill-blue' : 'pill-slate'}">${esc(lbl)}</button>`).join('')}
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <input type="text" value="${esc(st.drawerCheckQuery)}" oninput="setDrawerCheckQuery(this.value)" placeholder="Search all ${runs.length} CI tests..."
-              class="flex-1 min-w-[180px] px-3 py-1.5 text-[11px] rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/35"
-              style="background-color:var(--bg-subtle); color:var(--text-primary); border:1px solid var(--border);">
-            ${appOpts.length > 1 ? `<select onchange="setDrawerCheckApp(this.value)" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer focus:outline-none"
-              style="background-color:var(--bg-subtle); color:var(--text-primary); border:1px solid var(--border);">
-              <option value="all" ${st.drawerCheckApp === 'all' ? 'selected' : ''}>Source: All (${runs.length})</option>
-              ${appOpts.map(([a, c]) => `<option value="${esc(a)}" ${st.drawerCheckApp === a ? 'selected' : ''}>${esc(a)} (${c})</option>`).join('')}
-            </select>` : ''}
-          </div>
-          <div id="drawerChecksMatchCount" class="text-[10.5px] font-semibold" style="color:var(--text-secondary);"></div>
-          <div id="drawerChecksList" class="space-y-1.5"></div>`;
+          <div class="rounded-xl border overflow-hidden" style="border-color:var(--border-strong);">
+            <div class="px-4 py-3 border-b flex items-center justify-between gap-2.5" style="background-color:var(--bg-subtle); border-color:var(--border);">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-7 h-7 rounded-full inline-flex items-center justify-center shrink-0" style="background-color:${ckMeta.circleBg};">${ckMeta.circleIcon}</span>
+                <div class="min-w-0">
+                  <div class="text-xs font-bold" style="color:var(--text-primary);">${esc(ckMeta.title)}</div>
+                  <div class="text-[11px]" style="color:var(--text-secondary);">${esc(ckMeta.sub)}</div>
+                </div>
+              </div>
+              <a href="${esc(r.url)}/checks" target="_blank" rel="noopener noreferrer" class="text-[11px] font-semibold hover:underline shrink-0" style="color:var(--accent);">GitHub Checks ↗</a>
+            </div>
+            <div class="p-3 border-b space-y-2" style="background-color:var(--bg-canvas); border-color:var(--border);">
+              <div class="flex flex-wrap items-center gap-1.5">
+                ${bktPills.map(([k, lbl]) => `<button type="button" data-ckbkt="${k}" onclick="setDrawerCheckBucket('${k}')" class="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold transition ${st.drawerCheckBucket === k ? 'pill-blue' : 'pill-slate'}">${esc(lbl)}</button>`).join('')}
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <input type="text" value="${esc(st.drawerCheckQuery)}" oninput="setDrawerCheckQuery(this.value)" placeholder="Search all ${runs.length} checks..."
+                  class="flex-1 min-w-[160px] px-3 py-1.5 text-[11px] rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/35"
+                  style="background-color:var(--bg-surface); color:var(--text-primary); border:1px solid var(--border);">
+                ${appOpts.length > 1 ? `<select onchange="setDrawerCheckApp(this.value)" class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer focus:outline-none"
+                  style="background-color:var(--bg-surface); color:var(--text-primary); border:1px solid var(--border);">
+                  <option value="all" ${st.drawerCheckApp === 'all' ? 'selected' : ''}>All Sources (${runs.length})</option>
+                  ${appOpts.map(([a, c]) => `<option value="${esc(a)}" ${st.drawerCheckApp === a ? 'selected' : ''}>${esc(a)} (${c})</option>`).join('')}
+                </select>` : ''}
+                <span id="drawerChecksMatchCount" class="text-[10.5px] font-semibold tabular-nums" style="color:var(--text-secondary);"></span>
+              </div>
+            </div>
+            <div id="drawerChecksList" class="divide-y" style="border-color:var(--border);"></div>
+          </div>`;
       } else if (tab === 'reviews') {
         const revs = d.reviews || [];
         const inline = cStats.inline;
@@ -2564,6 +2754,7 @@
       const own = parseOwner(r.waiting_on);
       const cStats = getPrCommentStats(r.number);
       const ck = getPrChecks(r.number, r);
+      const isExpanded = Boolean(st.expandedChecks[String(r.number)] && ck.total > 0);
       const enhancedStatus = getEnhancedPrStatus(r);
       const chg = r.daily_change === 'New'
         ? '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold pill-purple">NEW</span>'
@@ -2572,23 +2763,33 @@
         ? `<button type="button" onclick="event.stopPropagation(); openPrDrawer(${r.number}, 'reviews')" title="View ${cStats.humanTotal} PR comment${cStats.humanTotal === 1 ? '' : 's'}" class="ml-1.5 px-1.5 py-0 rounded-md text-[10px] font-semibold pill-slate hover:opacity-80">💬 ${cStats.humanTotal}</button>`
         : '';
       const lastAct = fmtDate(r.last_action_iso, r.last_action_on);
-      const ciCell = ck.total > 0
-        ? `<button type="button" onclick="event.stopPropagation(); openPrDrawer(${r.number}, 'checks')" title="Inspect all ${ck.total} live CI check runs" class="text-left space-y-1 hover:opacity-85 transition">
+      let ciCell = `<span class="text-[11px]" style="color:var(--text-muted);">No checks</span>`;
+      if (ck.total > 0) {
+        const failPreview = (ck.failed_names || []).slice(0, 2);
+        const failExtra = Math.max(0, ck.failed - failPreview.length);
+        const previewLines = failPreview.length
+          ? `<div class="space-y-0.5 mt-1">${failPreview.map(n => `<div class="text-[10px] font-mono truncate max-w-[220px]" style="color:#dc2626;" title="${esc(n)}">✗ ${esc(n)}</div>`).join('')}${failExtra > 0 ? `<div class="text-[10px] font-medium" style="color:var(--text-muted);">+${failExtra} more failing</div>` : ''}</div>`
+          : '';
+        ciCell = `<div class="space-y-1">
             <div class="flex flex-wrap items-center gap-1 text-[10px] font-semibold tabular-nums">
-              ${ck.failed ? `<span class="px-1.5 py-0 rounded pill-crit">✗ ${ck.failed}</span>` : ''}
+              ${ck.failed ? `<span class="px-1.5 py-0 rounded pill-crit">✗ ${ck.failed} failing</span>` : ''}
               <span class="px-1.5 py-0 rounded pill-green">✓ ${ck.passed}</span>
-              ${ck.pending ? `<span class="px-1.5 py-0 rounded pill-med">◷ ${ck.pending}</span>` : ''}
+              ${ck.pending ? `<span class="px-1.5 py-0 rounded pill-med">● ${ck.pending} queued</span>` : ''}
+              ${ck.neutral ? `<span class="px-1.5 py-0 rounded pill-slate">⊘ ${ck.neutral}</span>` : ''}
             </div>
-            <div class="text-[10px] font-medium" style="color:var(--accent);">${ck.total} live tests →</div>
-          </button>`
-        : `<span class="text-[11px]" style="color:var(--text-muted);">No checks</span>`;
+            ${previewLines}
+            <button type="button" onclick="event.stopPropagation(); toggleInlineChecks(${r.number})" class="text-[10.5px] font-semibold hover:underline inline-flex items-center gap-1" style="color:var(--accent);">
+              ${isExpanded ? `Hide all ${ck.total} checks ▴` : `Show all ${ck.total} checks ▾`}
+            </button>
+          </div>`;
+      }
       const apprBadge = (r.approved_list || []).length
         ? `<span class="px-1.5 py-0 rounded text-[9.5px] font-semibold pill-green">${r.approved_list.length} LGTM</span>`
         : '';
       const confBadge = (r.conflicts === 'Yes' && r.category !== 'Merge Conflicts')
         ? '<span class="px-1.5 py-0 rounded text-[9.5px] font-semibold pill-crit">Conflict</span>'
         : '';
-      return `<tr onclick="openPrDrawer(${r.number})" class="t-row cursor-pointer align-top">
+      const mainRow = `<tr onclick="openPrDrawer(${r.number})" class="t-row cursor-pointer align-top">
         <td class="py-3.5 px-5 whitespace-nowrap">
           <div><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="font-mono font-bold hover:underline" style="color:var(--accent);">${esc(r.pr_id)}</a>${chg}</div>
           <div class="text-[10px] font-mono mt-1" style="color:var(--text-muted);">${esc(lastAct)}</div>
@@ -2601,15 +2802,16 @@
           </div>
           <div class="text-[11px] leading-snug line-clamp-2" style="color:var(--text-secondary);" title="${esc(enhancedStatus)}">${esc(enhancedStatus)}</div>
         </td>
-        <td class="py-3.5 px-3 whitespace-nowrap">${ciCell}</td>
+        <td class="py-3.5 px-3">${ciCell}</td>
         <td class="py-3.5 px-3 text-[11px]"><div class="flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${own.role === 'Author' ? 'pill-med' : 'pill-blue'}">${esc(own.role)}</span><span class="truncate" style="color:var(--text-primary);" title="${esc(own.names)}">${esc(own.names)}</span></div></td>
         <td class="py-3.5 px-4 text-right" style="color:var(--text-muted);">›</td>
       </tr>`;
+      return isExpanded ? mainRow + inlineChecksRowHtml(r, ck) : mainRow;
     }
 
-    function renderPrTable() {
+    function getFilteredPrRows() {
       const baseRows = getActiveStaleRows(), sort = document.getElementById('prSort').value;
-      let list = baseRows.filter(r => {
+      const list = baseRows.filter(r => {
         if (st.prType !== 'all' && r.contributor_type !== st.prType) return false;
         const ck = getPrChecks(r.number, r);
         if (st.prCi === 'failed' && ck.failed <= 0) return false;
@@ -2631,7 +2833,7 @@
           if (st.prDateFrom && dtIso < st.prDateFrom) return false;
           if (st.prDateTo && dtIso > st.prDateTo) return false;
         }
-        if (st.search && ![r.pr_id, r.title, r.author, r.category, r.waiting_on, getEnhancedPrStatus(r), ...(ck.failed_names || [])].join(' ').toLowerCase().includes(st.search)) return false;
+        if (st.search && ![r.pr_id, r.title, r.author, r.category, r.waiting_on, getEnhancedPrStatus(r), ...(ck.runs || []).map(x => x.name)].join(' ').toLowerCase().includes(st.search)) return false;
         return true;
       });
       list.sort((a, b) => {
@@ -2644,13 +2846,25 @@
         }
         if (sort === 'number_desc') return b.number - a.number;
         if (sort === 'number_asc') return a.number - b.number;
-        // Default priority: merge conflicts first, then failing CI count, then PR #
         const confDiff = (b.conflicts === 'Yes' ? 1 : 0) - (a.conflicts === 'Yes' ? 1 : 0);
         if (confDiff) return confDiff;
         const ciDiff = (getPrChecks(b.number, b).failed || 0) - (getPrChecks(a.number, a).failed || 0);
         if (ciDiff) return ciDiff;
         return a.number - b.number;
       });
+      return list;
+    }
+
+    function renderPrTable() {
+      const baseRows = getActiveStaleRows();
+      const list = getFilteredPrRows();
+      const togBtn = document.getElementById('toggleAllChecksBtn');
+      if (togBtn) {
+        const expCnt = list.filter(r => st.expandedChecks[String(r.number)]).length;
+        togBtn.textContent = expCnt > 0 && expCnt === list.filter(r => getPrChecks(r.number, r).total > 0).length
+          ? 'Hide All Checks ▴'
+          : 'Show All Checks ▾';
+      }
       document.getElementById('prCount').textContent = `${list.length} of ${baseRows.length}`;
       const authSel = document.getElementById('prAuthorFilter');
       if (authSel && authSel.value !== st.prAuthor) authSel.value = st.prAuthor;
@@ -2871,14 +3085,21 @@
     function buildPrChatText(sn, scope) {
       const rows = getEligiblePrRows(sn).filter(r => scope === 'all' || r.contributor_type === scope);
       const lines = ['Hi Team,', `External PRs report (5d+ open · ${fmtPrettyIso(sn.date)} — ${rows.length} open):`, ''];
-      rows.forEach(r => lines.push(
-        `PR ID : [${r.pr_id}](${r.url})`,
-        `Title : ${r.title}`,
-        `Author : ${r.author}`,
-        `Last action taken on : ${fmtDate(r.last_action_iso, r.last_action_on)}`,
-        `Status : ${getEnhancedPrStatus(r)}`,
-        ''
-      ));
+      rows.forEach(r => {
+        const ck = getPrChecks(r.number, r);
+        const ckLine = ck.total > 0
+          ? `${ghCheckSummaryMeta(ck).sub} (${ck.total} total)${ck.failed_names && ck.failed_names.length ? ` — Failed: ${ck.failed_names.slice(0, 5).join(', ')}${ck.failed > 5 ? ` +${ck.failed - 5} more` : ''}` : ''}`
+          : 'No checks reported';
+        lines.push(
+          `PR ID : [${r.pr_id}](${r.url})`,
+          `Title : ${r.title}`,
+          `Author : ${r.author}`,
+          `Last action taken on : ${fmtDate(r.last_action_iso, r.last_action_on)}`,
+          `CI Checks : ${ckLine}`,
+          `Status : ${getEnhancedPrStatus(r)}`,
+          ''
+        );
+      });
       return lines.join('\n').trim();
     }
 

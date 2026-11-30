@@ -641,10 +641,64 @@ def fetch_security_snapshot(
     }
 
 
+def _fmt_check_duration(started_at: str | None, completed_at: str | None) -> str:
+    """Format elapsed duration between ISO-8601 check timestamps (e.g. '7m 5s')."""
+    if not started_at or not completed_at:
+        return ""
+    try:
+        s_dt = dt.datetime.fromisoformat(started_at.replace("Z", "+00:00"))
+        e_dt = dt.datetime.fromisoformat(completed_at.replace("Z", "+00:00"))
+        secs = int((e_dt - s_dt).total_seconds())
+        if secs < 0:
+            return ""
+        if secs < 60:
+            return f"{secs}s"
+        mins, rem = divmod(secs, 60)
+        if mins < 60:
+            return f"{mins}m {rem}s" if rem else f"{mins}m"
+        hrs, mrem = divmod(mins, 60)
+        return f"{hrs}h {mrem}m"
+    except ValueError:
+        return ""
+
+
+def _fmt_check_description(
+    bucket: str, status: str, conclusion: str, duration: str, output: dict | None
+) -> str:
+    """Build a GitHub PR Checks-style description string (e.g. 'Failed in 7m 5s')."""
+    out = output or {}
+    title = (out.get("title") or "").strip()
+    summary = (out.get("summary") or "").strip()
+    note = ""
+    if title and title.lower() not in {"summary", "check run", "build"}:
+        note = title
+    elif summary and "<div" not in summary.lower() and "<table" not in summary.lower():
+        first_line = summary.splitlines()[0].strip()
+        if first_line and not first_line.startswith(("See http", "http")):
+            note = first_line[:110]
+
+    dur_tail = f" in {duration}" if duration else ""
+    if bucket == "failed":
+        verb = (conclusion or "failed").replace("_", " ").capitalize()
+        base = f"{verb}{dur_tail}" if verb.lower() != "failure" else f"Failed{dur_tail}"
+        return f"{base} — {note}" if note else base
+    if bucket == "passed":
+        base = f"Successful{dur_tail}"
+        return f"{note} ({duration})" if (note and duration) else (note or base)
+    if bucket == "pending":
+        if status == "queued":
+            return note or "Queued — Waiting for runner or /gcbrun approval"
+        if status == "in_progress":
+            return note or "In progress…"
+        return note or "Pending — Waiting for status to be reported"
+    lbl = (conclusion or "neutral").replace("_", " ").capitalize()
+    return f"{lbl} — {note}" if note else f"{lbl}{dur_tail}"
+
+
 def fetch_all_pr_checks(
     repo: str, head_sha: str, gh_headers: dict[str, str]
 ) -> dict:
-    """Fetch ALL paginated live CI check runs and commit statuses without truncation."""
+    """Fetch ALL paginated live CI check runs and commit statuses in GitHub PR Checks format."""
     checks: dict = {
         "total": 0,
         "passed": 0,
@@ -701,6 +755,8 @@ def fetch_all_pr_checks(
         checks[bkt] += 1
         if bkt == "failed":
             checks["failed_names"].append(name)
+        duration = _fmt_check_duration(run.get("started_at"), run.get("completed_at"))
+        desc = _fmt_check_description(bkt, st_s, conc, duration, run.get("output"))
         checks["runs"].append(
             {
                 "name": name,
@@ -708,10 +764,13 @@ def fetch_all_pr_checks(
                 "bucket": bkt,
                 "status": st_s or "completed",
                 "conclusion": conc or st_s or "pending",
+                "duration": duration,
+                "description": desc,
                 "completed_at": (
                     run.get("completed_at") or run.get("started_at") or ""
                 )[:10],
                 "url": run.get("html_url") or run.get("details_url") or "",
+                "details_url": run.get("details_url") or run.get("html_url") or "",
             }
         )
 
@@ -737,6 +796,7 @@ def fetch_all_pr_checks(
             checks[bkt] += 1
             if bkt == "failed":
                 checks["failed_names"].append(ctx)
+            st_desc = (st_item.get("description") or "").strip() or s_state.capitalize()
             checks["runs"].append(
                 {
                     "name": ctx,
@@ -744,16 +804,19 @@ def fetch_all_pr_checks(
                     "bucket": bkt,
                     "status": "completed" if bkt != "pending" else "in_progress",
                     "conclusion": s_state or "pending",
+                    "duration": "",
+                    "description": st_desc,
                     "completed_at": (
                         st_item.get("updated_at") or st_item.get("created_at") or ""
                     )[:10],
                     "url": st_item.get("target_url") or "",
+                    "details_url": st_item.get("target_url") or "",
                 }
             )
     except Exception:  # pylint: disable=broad-except
         pass
 
-    b_ord = {"failed": 0, "pending": 1, "passed": 2, "neutral": 3}
+    b_ord = {"failed": 0, "pending": 1, "neutral": 2, "passed": 3}
     checks["runs"].sort(key=lambda x: (b_ord.get(x["bucket"], 9), x["name"].lower()))
     checks["failed_names"].sort()
     checks["total"] = len(checks["runs"])
@@ -1020,9 +1083,10 @@ def build_reports_dashboard(
         except Exception as exc:  # pylint: disable=broad-except
             print(f"[warn] Live security fetch failed, using cache: {exc}", file=sys.stderr)
         try:
-            newest_prs, pr_details = fetch_newest_and_deep_prs(
+            newest_prs, fresh_details = fetch_newest_and_deep_prs(
                 repo, latest_rows, gh_headers, tz
             )
+            pr_details = {**pr_details, **fresh_details}
             newest_cache.write_text(
                 json.dumps(newest_prs, indent=2, ensure_ascii=False),
                 encoding="utf-8",

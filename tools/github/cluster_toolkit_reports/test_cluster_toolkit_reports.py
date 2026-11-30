@@ -309,6 +309,26 @@ def test_security_and_text_helpers():
     )
     assert sanitized[0]["source"] == "Team Baseline Report"
     assert [r["number"] for r in sanitized[0]["rows"]] == [2, 3]
+    assert (
+        brd._fmt_check_duration("2026-11-16T12:18:21Z", "2026-11-16T12:25:26Z")
+        == "7m 5s"
+    )
+    assert (
+        brd._fmt_check_description(
+            "failed", "completed", "failure", "7m 5s", None
+        )
+        == "Failed in 7m 5s"
+    )
+    assert (
+        brd._fmt_check_description(
+            "neutral",
+            "completed",
+            "neutral",
+            "",
+            {"title": "Summary", "summary": "Changed files did not match file filter"},
+        )
+        == "Neutral — Changed files did not match file filter"
+    )
 
 
 def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
@@ -362,7 +382,8 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert "Report Date (Full Day Snapshot)" in html
     assert "Showing PRs ≥ 5 days old" in html
     assert "Enhanced PR Status Description" in html
-    assert "CI Checks" in html
+    assert "PR Checks (Live CI)" in html
+    assert "Some checks were not successful" in html
     assert "Age / Idle" not in html
     assert "PR Lifecycle Progress" not in html
 
