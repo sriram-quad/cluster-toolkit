@@ -551,6 +551,7 @@
         <div class="bento-card overflow-hidden">
           <div class="px-5 py-3.5 border-b flex flex-col lg:flex-row lg:items-center justify-between gap-3" style="border-color: var(--border);">
             <div class="flex flex-wrap items-center gap-2">
+              <div id="csStateSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
               <div id="csSevSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
               <select id="csBranch" onchange="renderCsTable()"
                 class="px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer"
@@ -597,7 +598,7 @@
                   <th class="py-3 px-3 w-28">Severity</th>
                   <th class="py-3 px-3 min-w-[220px]">Rule &amp; CWE</th>
                   <th class="py-3 px-3 min-w-[240px]">File Location</th>
-                  <th class="py-3 px-3 w-28">Opened</th>
+                  <th id="csDateColHead" class="py-3 px-3 w-36">Opened</th>
                   <th class="py-3 px-3 w-28">Branch</th>
                   <th class="py-3 px-4 w-10 text-right"></th>
                 </tr>
@@ -805,6 +806,7 @@
       drawerPrNum: null,
       drawerPrTab: 'overview',
       drawerCommentMode: 'all',
+      csState: 'open',
       csSev: 'all',
       csRule: 'all',
       csArea: 'all',
@@ -2925,16 +2927,20 @@
       }
     }
 
+    function setCsState(s) { st.csState = s || 'open'; st.csSev = 'all'; renderCsView(); }
     function setCsRule(r) { st.csRule = st.csRule === r ? 'all' : r; renderCsView(); }
     function setCsArea(a) { st.csArea = st.csArea === a ? 'all' : a; renderCsView(); }
-    function resetCsF() { st.csSev = 'all'; st.csRule = 'all'; st.csArea = 'all'; document.getElementById('csBranch').value = 'all'; renderCsView(); }
+    function resetCsF() { st.csState = 'open'; st.csSev = 'all'; st.csRule = 'all'; st.csArea = 'all'; document.getElementById('csBranch').value = 'all'; renderCsView(); }
 
     function openCsDrawer(num) {
       const a = getCsPool().find(x => x.number === num) || (CS.alerts || []).find(x => x.number === num);
       if (!a) return;
       const sm = SEV[a.severity] || SEV.Medium;
+      const reasonTxt = a.dismissed_reason ? ` · Reason: <strong>${esc(a.dismissed_reason.replace(/_/g, ' '))}</strong>` : '';
       const histNote = a.state && a.state !== 'open'
-        ? `<div class="p-3 rounded-xl border text-[11px]" style="background-color:var(--bg-active); border-color:var(--accent); color:var(--text-active);">Historical alert — open on <strong>${esc(fmtPrettyIso(getCsActiveReportDate()))}</strong>, later <strong>${esc(a.state)}</strong>${a.closed_on ? ` on ${esc(a.closed_on)}` : ''}.</div>`
+        ? (st.csState !== 'open'
+          ? `<div class="p-3 rounded-xl border text-[11px]" style="background-color:var(--bg-active); border-color:var(--accent); color:var(--text-active);">Status: <strong>${esc(a.state.toUpperCase())}</strong>${a.closed_on ? ` on <strong>${esc(a.closed_on)}</strong>` : ''}${reasonTxt} (opened ${esc(a.created_on || '-')}, open for ${a.days_open}d).</div>`
+          : `<div class="p-3 rounded-xl border text-[11px]" style="background-color:var(--bg-active); border-color:var(--accent); color:var(--text-active);">Historical alert — open on <strong>${esc(fmtPrettyIso(getCsActiveReportDate()))}</strong>, later <strong>${esc(a.state)}</strong>${a.closed_on ? ` on ${esc(a.closed_on)}` : ''}${reasonTxt}.</div>`)
         : '';
       openDrawer(
         `<div class="flex items-center gap-2"><span class="font-mono font-bold text-sm">CodeQL Alert ${esc(a.alert_id)}</span><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${sm.pill}">${esc(a.severity)}</span></div>
@@ -2980,6 +2986,36 @@
       });
     }
 
+    function getCsClosedListAsOf(stateName, dateIso) {
+      const lat = getCsLatestDate();
+      const base = getCsPool().filter(a => {
+        if (a.state !== stateName) return false;
+        if (dateIso && dateIso < lat) {
+          if (!a.closed_iso || a.closed_iso > dateIso) return false;
+        }
+        return true;
+      });
+      if (st.csDateMode === 'opened_range' && (st.csDateFrom || st.csDateTo)) {
+        return base.filter(a => {
+          const iso = toIsoDate(a.created_iso, a.created_on);
+          if (!iso) return false;
+          if (st.csDateFrom && iso < st.csDateFrom) return false;
+          if (st.csDateTo && iso > st.csDateTo) return false;
+          return true;
+        });
+      }
+      return base;
+    }
+
+    function getCsViewAlerts() {
+      const latDt = getCsLatestDate();
+      const activeDt = getCsActiveReportDate();
+      const refDt = st.csDateMode !== 'opened_range' ? activeDt : latDt;
+      if (st.csState === 'fixed') return getCsClosedListAsOf('fixed', refDt);
+      if (st.csState === 'dismissed') return getCsClosedListAsOf('dismissed', refDt);
+      return getDateFilteredCsAlerts();
+    }
+
     function renderCsView() {
       const latDt = getCsLatestDate();
       const activeDt = getCsActiveReportDate();
@@ -2987,7 +3023,10 @@
       const isExactDay = st.csDateMode === 'exact_day';
       const csRangeActive = st.csDateMode === 'opened_range' && Boolean(st.csDateFrom || st.csDateTo);
       const alerts = getDateFilteredCsAlerts();
-      const closedStats = getCsClosedStatsAsOf(st.csDateMode !== 'opened_range' ? activeDt : latDt);
+      const refDt = st.csDateMode !== 'opened_range' ? activeDt : latDt;
+      const fixedList = getCsClosedListAsOf('fixed', refDt);
+      const dismissedList = getCsClosedListAsOf('dismissed', refDt);
+      const closedStats = { fixed: fixedList.length, dismissed: dismissedList.length };
       const hi = alerts.filter(a => a.severity === 'High').length;
       const med = alerts.filter(a => a.severity === 'Medium').length;
       const mainN = alerts.filter(a => (a.branches || '').includes('main')).length;
@@ -3007,23 +3046,37 @@
             ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-blue">${esc(fmtPrettyIso(activeDt).replace(', 2026', ''))}</span>`
             : (csRangeActive ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-blue">Date Filter</span>' : ''),
           progress: Math.round((alerts.length / Math.max(1, totH)) * 100),
-          color: '#2563eb', active: st.csSev === 'all', onclick: "st.csSev='all'; renderCsView()"
+          color: '#2563eb', active: st.csState === 'open' && st.csSev === 'all', onclick: "st.csState='open'; st.csSev='all'; renderCsView()"
         }),
-        bentoKpiHtml({ label: 'High Severity', val: hi, sub: 'DOM XSS & high-risk findings', progress: Math.round((hi / Math.max(1, alerts.length)) * 100), color: '#e11d48', active: st.csSev === 'High', onclick: "st.csSev='High'; renderCsView()" }),
-        bentoKpiHtml({ label: 'Medium Severity', val: med, sub: 'HTML injection, jQuery & socket', progress: Math.round((med / Math.max(1, alerts.length)) * 100), color: '#d97706', active: st.csSev === 'Medium', onclick: "st.csSev='Medium'; renderCsView()" }),
-        bentoKpiHtml({ label: isHistDate ? 'Fixed (Up to Date)' : 'Historical Fixed', val: closedStats.fixed, sub: `${fixPct}% fixed · ${closedStats.dismissed} dismissed`, delta: `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-green">${fixPct}%</span>`, progress: fixPct, color: '#059669' })
+        bentoKpiHtml({ label: 'High Severity', val: hi, sub: 'DOM XSS & high-risk findings', progress: Math.round((hi / Math.max(1, alerts.length)) * 100), color: '#e11d48', active: st.csState === 'open' && st.csSev === 'High', onclick: "st.csState='open'; st.csSev='High'; renderCsView()" }),
+        bentoKpiHtml({ label: 'Medium Severity', val: med, sub: 'HTML injection, jQuery & socket', progress: Math.round((med / Math.max(1, alerts.length)) * 100), color: '#d97706', active: st.csState === 'open' && st.csSev === 'Medium', onclick: "st.csState='open'; st.csSev='Medium'; renderCsView()" }),
+        bentoKpiHtml({ label: isHistDate ? 'Fixed (Up to Date)' : 'Historical Fixed', val: closedStats.fixed, sub: `${fixPct}% fixed · ${closedStats.dismissed} dismissed`, delta: `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-green">${fixPct}%</span>`, progress: fixPct, color: '#059669', active: st.csState === 'fixed' || st.csState === 'dismissed', onclick: "setCsState(st.csState === 'fixed' ? 'open' : 'fixed')" })
       ].join('');
 
+      document.getElementById('csStateSeg').innerHTML = segHtml(
+        [['open', `Open (${alerts.length})`], ['fixed', `Fixed (${fixedList.length})`], ['dismissed', `Dismissed (${dismissedList.length})`]],
+        st.csState, "setCsState('__K__')"
+      );
+
+      const viewAlerts = getCsViewAlerts();
+      const vHi = viewAlerts.filter(a => a.severity === 'High').length;
+      const vMed = viewAlerts.filter(a => a.severity === 'Medium').length;
+      const vLow = viewAlerts.filter(a => a.severity === 'Low').length;
+      const sevItems = [['all', `All (${viewAlerts.length})`], ['High', `High (${vHi})`], ['Medium', `Medium (${vMed})`]];
+      if (vLow > 0) sevItems.push(['Low', `Low (${vLow})`]);
       document.getElementById('csSevSeg').innerHTML = segHtml(
-        [['all', `All (${alerts.length})`], ['High', `High (${hi})`], ['Medium', `Medium (${med})`]],
+        sevItems,
         st.csSev, "st.csSev='__K__'; renderCsView()"
       );
+      const colHead = document.getElementById('csDateColHead');
+      if (colHead) colHead.textContent = st.csState === 'open' ? 'Opened' : (st.csState === 'fixed' ? 'Fixed / Opened' : 'Dismissed / Opened');
+
       renderCsDatePresets();
       renderCsTable();
     }
 
     function renderCsTable() {
-      const alerts = getDateFilteredCsAlerts(), br = document.getElementById('csBranch').value;
+      const alerts = getCsViewAlerts(), br = document.getElementById('csBranch').value;
       const activeDt = getCsActiveReportDate();
       const ord = { Critical: 0, High: 1, Medium: 2, Low: 3 };
       const isNewOnDay = a => toIsoDate(a.created_iso, a.created_on) === activeDt;
@@ -3034,39 +3087,60 @@
         if (st.csRule !== 'all' && a.rule_id !== st.csRule) return false;
         if (st.csArea !== 'all' && a.area !== st.csArea) return false;
         if (br !== 'all' && !(a.branches || '').includes(br)) return false;
-        if (st.search && ![a.alert_id, a.rule_id, a.rule_name, a.file, a.area, (a.cwes || []).join(' ')].join(' ').toLowerCase().includes(st.search)) return false;
+        if (st.search && ![a.alert_id, a.rule_id, a.rule_name, a.file, a.area, a.dismissed_reason || '', (a.cwes || []).join(' ')].join(' ').toLowerCase().includes(st.search)) return false;
         return true;
-      }).sort((a, b) => evRank(b) - evRank(a) || (ord[a.severity] ?? 9) - (ord[b.severity] ?? 9) || (b.number - a.number));
+      }).sort((a, b) => {
+        if (st.csState !== 'open') {
+          return (b.closed_iso || '').localeCompare(a.closed_iso || '') || (b.number - a.number);
+        }
+        return evRank(b) - evRank(a) || (ord[a.severity] ?? 9) - (ord[b.severity] ?? 9) || (b.number - a.number);
+      });
 
       document.getElementById('csCount').textContent = `${list.length} of ${alerts.length}`;
       const pills = [];
+      if (st.csState !== 'open') pills.push(st.csState === 'fixed' ? 'Historical Fixed' : 'Dismissed');
       if (st.csRule !== 'all') pills.push(st.csRule);
       if (st.csArea !== 'all') pills.push(st.csArea);
       document.getElementById('csFilterPills').innerHTML = pills.length
-        ? pills.map(p => `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-blue">${esc(p)}</span>`).join('') + `<button type="button" onclick="resetCsF()" class="text-[11px] font-semibold text-rose-600 hover:underline pl-1">Clear</button>` : '';
+        ? pills.map(p => `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${st.csState === 'fixed' ? 'pill-green' : 'pill-blue'}">${esc(p)}</span>`).join('') + `<button type="button" onclick="resetCsF()" class="text-[11px] font-semibold text-rose-600 hover:underline pl-1">Clear</button>` : '';
 
       const csRangeSingle = st.csDateMode === 'opened_range' && st.csDateFrom && st.csDateFrom === st.csDateTo;
-      const emptyMsg = st.csDateMode === 'exact_day'
-        ? `0 CodeQL alerts were opened or closed on ${esc(fmtPrettyIso(activeDt))}. <button type="button" onclick="setCsReportDate('${activeDt}', 'report_date')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All ${getCsAlertsAsOf(activeDt).length} Open on ${esc(fmtPrettyIso(activeDt))}</button>`
-        : (st.csDateMode === 'report_date'
-          ? `No Code Scanning alerts were open on ${esc(fmtPrettyIso(activeDt))}. <button type="button" onclick="setCsReportDate('', 'report_date')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show Latest Report</button>`
-          : (csRangeSingle
-            ? `0 CodeQL alerts were newly opened on ${esc(fmtPrettyIso(st.csDateFrom))}. <button type="button" onclick="setCsReportDate('${st.csDateFrom}', 'report_date')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All ${getCsAlertsAsOf(st.csDateFrom).length} Open on ${esc(fmtPrettyIso(st.csDateFrom))}</button>`
-            : `No Code Scanning alerts match this opened range. <button type="button" onclick="clearCalRange('cs')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All Dates</button>`));
+      const emptyMsg = st.csState !== 'open'
+        ? `No ${esc(st.csState)} Code Scanning alerts match these filters. <button type="button" onclick="resetCsF()" class="ml-1 font-semibold underline" style="color:var(--accent);">Back to Open Alerts</button>`
+        : (st.csDateMode === 'exact_day'
+          ? `0 CodeQL alerts were opened or closed on ${esc(fmtPrettyIso(activeDt))}. <button type="button" onclick="setCsReportDate('${activeDt}', 'report_date')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All ${getCsAlertsAsOf(activeDt).length} Open on ${esc(fmtPrettyIso(activeDt))}</button>`
+          : (st.csDateMode === 'report_date'
+            ? `No Code Scanning alerts were open on ${esc(fmtPrettyIso(activeDt))}. <button type="button" onclick="setCsReportDate('', 'report_date')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show Latest Report</button>`
+            : (csRangeSingle
+              ? `0 CodeQL alerts were newly opened on ${esc(fmtPrettyIso(st.csDateFrom))}. <button type="button" onclick="setCsReportDate('${st.csDateFrom}', 'report_date')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All ${getCsAlertsAsOf(st.csDateFrom).length} Open on ${esc(fmtPrettyIso(st.csDateFrom))}</button>`
+              : `No Code Scanning alerts match this opened range. <button type="button" onclick="clearCalRange('cs')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All Dates</button>`)));
       document.getElementById('csTableBody').innerHTML = list.length ? list.map(a => {
         const sm = SEV[a.severity] || SEV.Medium;
         const closedShort = a.closed_on ? a.closed_on.replace(', 2026', '') : 'later';
-        const evTag = isNewOnDay(a)
-          ? '<span class="ml-1 px-1.5 py-0 rounded text-[9px] font-bold pill-purple">OPENED</span>'
-          : (isClosedOnDay(a)
-            ? `<span class="ml-1 px-1.5 py-0 rounded text-[9px] font-bold pill-green">${esc(a.state.toUpperCase())}</span>`
-            : ((a.state && a.state !== 'open') ? `<span class="ml-1 px-1.5 py-0 rounded text-[9px] font-semibold pill-green">${esc(a.state)} ${esc(closedShort)}</span>` : ''));
+        let evTag = '';
+        if (st.csState === 'fixed') {
+          evTag = '<span class="ml-1 px-1.5 py-0 rounded text-[9px] font-bold pill-green">FIXED</span>';
+        } else if (st.csState === 'dismissed') {
+          evTag = '<span class="ml-1 px-1.5 py-0 rounded text-[9px] font-bold pill-slate">DISMISSED</span>';
+        } else {
+          evTag = isNewOnDay(a)
+            ? '<span class="ml-1 px-1.5 py-0 rounded text-[9px] font-bold pill-purple">OPENED</span>'
+            : (isClosedOnDay(a)
+              ? `<span class="ml-1 px-1.5 py-0 rounded text-[9px] font-bold pill-green">${esc(a.state.toUpperCase())}</span>`
+              : ((a.state && a.state !== 'open') ? `<span class="ml-1 px-1.5 py-0 rounded text-[9px] font-semibold pill-green">${esc(a.state)} ${esc(closedShort)}</span>` : ''));
+        }
+        const reasonLine = (st.csState === 'dismissed' && a.dismissed_reason)
+          ? `<div class="text-[10px] mt-0.5" style="color:var(--text-muted);">Reason: ${esc(a.dismissed_reason.replace(/_/g, ' '))}</div>`
+          : '';
+        const dateCell = st.csState !== 'open'
+          ? `<div class="font-semibold" style="color:${st.csState === 'fixed' ? '#059669' : 'var(--text-primary)'};">${esc(a.closed_on || '-')}</div><div class="text-[10px]" style="color:var(--text-muted);">Opened ${esc(a.created_on || '-')}</div>`
+          : `${esc(a.created_on || '-')}`;
         return `<tr onclick="openCsDrawer(${a.number})" class="t-row cursor-pointer align-middle">
           <td class="py-3.5 px-5 whitespace-nowrap font-mono font-bold"><a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="hover:underline" style="color:var(--accent);">${esc(a.alert_id)} ↗</a>${evTag}</td>
           <td class="py-3.5 px-3 whitespace-nowrap"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${sm.pill}">${esc(a.severity)}</span></td>
-          <td class="py-3.5 px-3"><div class="font-medium">${esc(a.rule_name)}</div><div class="text-[11px] font-mono mt-0.5" style="color:var(--text-secondary);">${esc(a.rule_id)}${(a.cwes || []).length ? ' · ' + esc(a.cwes[0]) : ''}</div></td>
+          <td class="py-3.5 px-3"><div class="font-medium">${esc(a.rule_name)}</div><div class="text-[11px] font-mono mt-0.5" style="color:var(--text-secondary);">${esc(a.rule_id)}${(a.cwes || []).length ? ' · ' + esc(a.cwes[0]) : ''}</div>${reasonLine}</td>
           <td class="py-3.5 px-3 font-mono text-[11px]"><div class="line-clamp-1" title="${esc(a.file)}">${esc(a.file)}</div><div class="text-[10px]" style="color:var(--text-secondary);">${esc(a.line)} · ${esc(a.area)}</div></td>
-          <td class="py-3.5 px-3 whitespace-nowrap text-[11px] tabular-nums" style="color:var(--text-secondary);">${esc(a.created_on || '-')}</td>
+          <td class="py-3.5 px-3 whitespace-nowrap text-[11px] tabular-nums" style="color:var(--text-secondary);">${dateCell}</td>
           <td class="py-3.5 px-3 whitespace-nowrap text-[11px]" style="color:var(--text-secondary);">${esc(a.branches)}</td>
           <td class="py-3.5 px-4 text-right" style="color:var(--text-muted);">›</td>
         </tr>`;
