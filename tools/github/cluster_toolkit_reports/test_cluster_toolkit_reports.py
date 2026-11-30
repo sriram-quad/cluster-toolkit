@@ -213,13 +213,31 @@ def test_filter_stale_candidates_and_diff():
             "labels": [{"name": "external"}],
             "created_at": "2026-10-01T00:00:00Z",
         },
+        {
+            "number": 105,
+            "draft": False,
+            "user": {"login": "ext-dev", "type": "User"},
+            "labels": [{"name": "external"}],
+            "created_at": "2026-11-21T00:00:00Z",
+        },
+        {
+            "number": 106,
+            "draft": False,
+            "user": {"login": "ext-dev", "type": "User"},
+            "labels": [{"name": "external"}],
+            "created_at": "2026-11-23T00:00:00Z",
+        },
     ]
+    assert collector.DEFAULT_MIN_AGE_DAYS == 5
+    matched_5d = collector.filter_stale_candidates(pulls, now, tz, min_age_days=5)
+    assert [p["number"] for p in matched_5d] == [100, 104, 105]
     matched = collector.filter_stale_candidates(pulls, now, tz, min_age_days=7)
     assert [p["number"] for p in matched] == [100, 104]
     ext_only = collector.filter_stale_candidates(
         pulls, now, tz, min_age_days=7, exclude_quad=True
     )
     assert [p["number"] for p in ext_only] == [100]
+    assert collector.fmt_date(now, tz) == "2026-11-26"
 
     prev = _make_sample_snap("2026-11-25", status="Old")
     curr = _make_sample_snap("2026-11-26", status="Old")
@@ -277,8 +295,20 @@ def test_security_and_text_helpers():
         strip_checklist=True,
     )
     assert cleaned == "Hello world"
-    sanitized = brd.sanitize_snapshots([{"source": "Manual Report (Alice)"}])
+    sanitized = brd.sanitize_snapshots(
+        [
+            {
+                "source": "Manual Report (Alice)",
+                "rows": [
+                    {"number": 1, "days_open": 3},
+                    {"number": 2, "days_open": 5},
+                    {"number": 3, "days_open": 12},
+                ],
+            }
+        ]
+    )
     assert sanitized[0]["source"] == "Team Baseline Report"
+    assert [r["number"] for r in sanitized[0]["rows"]] == [2, 3]
 
 
 def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
@@ -330,6 +360,11 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert "no-cache, no-store, must-revalidate" in html
     assert brd.PLACEHOLDER not in html
     assert "Report Date (Full Day Snapshot)" in html
+    assert "Showing PRs ≥ 5 days old" in html
+    assert "Enhanced PR Status Description" in html
+    assert "CI Checks" in html
+    assert "Age / Idle" not in html
+    assert "PR Lifecycle Progress" not in html
 
     match = re.search(r"const DATA = (\{.*?\});\n", html)
     assert match is not None

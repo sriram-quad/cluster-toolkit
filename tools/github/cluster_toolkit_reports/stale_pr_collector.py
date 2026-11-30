@@ -29,8 +29,8 @@ Replaces manual weekday PR triage for GoogleCloudPlatform/cluster-toolkit by:
      self-contained interactive HTML dashboard (.html), a GitHub Actions Step
      Summary table, and a ready-to-post Google Chat alert (.txt) using 100%
      Python 3 standard library (zero third-party pip dependencies).
-  4. [AUTO SCHEDULE] Designed to execute unattended every Monday-Friday at
-     5:00 PM Asia/Kolkata (11:30 UTC) via `.github/workflows/cluster-toolkit-reports-dashboard.yml`
+  4. [AUTO SCHEDULE] Designed to execute unattended every day (Monday-Sunday) at
+     4:10 PM Asia/Kolkata (10:40 UTC) via `.github/workflows/cluster-toolkit-reports-dashboard.yml`
      or a local background scheduler, with ETag HTTP caching, automatic retries,
      and optional GitHub rate-limit wait/resume.
 
@@ -66,7 +66,7 @@ from zoneinfo import ZoneInfo
 SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_REPO = "GoogleCloudPlatform/cluster-toolkit"
 DEFAULT_LABEL = "external"
-DEFAULT_MIN_AGE_DAYS = 7
+DEFAULT_MIN_AGE_DAYS = 5
 DEFAULT_TZ = "Asia/Kolkata"
 DEFAULT_OUTPUT_DIR = Path("stale_pr_reports")
 DEFAULT_CACHE_DIR = Path.home() / ".cache" / "stale-pr-report" / "http_cache"
@@ -117,10 +117,17 @@ def parse_gh_ts(ts: str | None) -> dt.datetime | None:
 
 
 def fmt_date(d: dt.datetime | None, tz: ZoneInfo) -> str:
-    """Format a datetime into human-readable report format (e.g., Nov 20, 2026)."""
+    """Format a datetime into standardized ISO date format (YYYY-MM-DD)."""
     if not d:
         return "Unknown"
-    return d.astimezone(tz).strftime("%b %d, %Y")
+    return d.astimezone(tz).strftime("%Y-%m-%d")
+
+
+def fmt_std_ts(d: dt.datetime) -> str:
+    """Format a datetime into standardized YYYY-MM-DD HH:MM UTC+HH:MM format."""
+    off = d.strftime("%z")
+    tz_lbl = f"UTC{off[:3]}:{off[3:]}" if len(off) == 5 else (d.tzname() or "UTC")
+    return f"{d.strftime('%Y-%m-%d %H:%M')} {tz_lbl}"
 
 
 def atomic_write_bytes(path: Path, data: bytes) -> None:
@@ -329,6 +336,103 @@ class GitHubClient:
                 break
             page += 1
         return pulls
+
+    def fetch_commit_checks(self, repo: str, head_sha: str) -> dict:
+        """[FETCH] Paginate all live check-runs and commit statuses for a commit SHA."""
+        empty: dict = {
+            "total": 0,
+            "passed": 0,
+            "failed": 0,
+            "pending": 0,
+            "neutral": 0,
+            "failed_names": [],
+        }
+        if not head_sha:
+            return empty
+
+        latest_runs: dict[tuple[str, str], dict] = {}
+        page = 1
+        fetched = 0
+        while page <= 10:
+            url = (
+                f"https://api.github.com/repos/{repo}/commits/{head_sha}/check-runs"
+                f"?per_page=100&page={page}"
+            )
+            try:
+                cr = self.get_json(url, use_cache=True)
+            except RuntimeError:
+                break
+            batch = cr.get("check_runs") or []
+            total_count = int(cr.get("total_count") or 0)
+            fetched += len(batch)
+            for run in batch:
+                name = (run.get("name") or "Check").strip()
+                app_name = ((run.get("app") or {}).get("name") or "Checks").strip()
+                key = (app_name.lower(), name.lower())
+                prev = latest_runs.get(key)
+                if prev is None or int(run.get("id") or 0) >= int(prev.get("id") or 0):
+                    latest_runs[key] = run
+            if len(batch) < 100 or (total_count and fetched >= total_count):
+                break
+            page += 1
+
+        seen_names = {
+            (r.get("name") or "").strip().lower() for r in latest_runs.values()
+        }
+        status_items: list[dict] = []
+        try:
+            st_res = self.get_json(
+                f"https://api.github.com/repos/{repo}/commits/{head_sha}/status?per_page=100",
+                use_cache=True,
+            )
+            for st_item in st_res.get("statuses") or []:
+                ctx = (st_item.get("context") or "Status").strip()
+                if ctx.lower() not in seen_names:
+                    seen_names.add(ctx.lower())
+                    status_items.append(st_item)
+        except RuntimeError:
+            pass
+
+        counts = {"passed": 0, "failed": 0, "pending": 0, "neutral": 0}
+        failed_names: list[str] = []
+        for run in latest_runs.values():
+            st_s = (run.get("status") or "").lower()
+            conc = (run.get("conclusion") or "").lower()
+            if st_s != "completed":
+                bkt = "pending"
+            elif conc == "success":
+                bkt = "passed"
+            elif conc in {"failure", "timed_out", "action_required", "startup_failure"}:
+                bkt = "failed"
+            else:
+                bkt = "neutral"
+            counts[bkt] += 1
+            if bkt == "failed":
+                failed_names.append((run.get("name") or "Check").strip())
+
+        for st_item in status_items:
+            s_state = (st_item.get("state") or "").lower()
+            if s_state == "success":
+                bkt = "passed"
+            elif s_state in {"failure", "error"}:
+                bkt = "failed"
+            elif s_state == "pending":
+                bkt = "pending"
+            else:
+                bkt = "neutral"
+            counts[bkt] += 1
+            if bkt == "failed":
+                failed_names.append((st_item.get("context") or "Status").strip())
+
+        failed_names.sort()
+        return {
+            "total": sum(counts.values()),
+            "passed": counts["passed"],
+            "failed": counts["failed"],
+            "pending": counts["pending"],
+            "neutral": counts["neutral"],
+            "failed_names": failed_names,
+        }
 
     def resolve_display_name(self, login: str, allow_lookup: bool = True) -> str:
         """[FETCH] Resolve reviewer handle via reviewer_map.json or GET /users/{login}."""
@@ -633,49 +737,64 @@ def analyze_pr(
     pending_names = [fmt_user(u) for u in requested_logins]
     feedback_names = list(dict.fromkeys(changes_req_names + suggested_names))
 
-    # [ACTION ITEM] Classify PR into Action Category, Next Action Owner & Status text
+    # [ACTION ITEM] Classify PR into Action Category, Next Action Owner & Enhanced Status text
+    head_sha = (detail.get("head") or pr_summary.get("head") or {}).get("sha") or ""
+    ci_summary: dict = {
+        "total": 0,
+        "passed": 0,
+        "failed": 0,
+        "pending": 0,
+        "neutral": 0,
+        "failed_names": [],
+    }
+    if head_sha and allow_extra_calls:
+        ci_summary = client.fetch_commit_checks(repo, head_sha)
+
     status_parts: list[str] = []
     category = "Awaiting Review"
     waiting_on = (
         f"Reviewer: {join_names(pending_names)}" if pending_names else "Maintainers"
     )
+    last_commit_str = fmt_date(last_commit_dt, tz) if last_commit_dt else ""
+    last_rev_str = fmt_date(last_human_review_dt, tz) if last_human_review_dt else ""
 
     if changes_req_names and not author_pushed_after_review:
         category = "Merge Conflicts" if has_conflicts else "Changes Requested"
         waiting_on = f"Author (@{author})"
-        has_verb = "has" if len(changes_req_names) == 1 else "have"
-        be_verb = "is" if len(changes_req_names) == 1 else "are"
+        on_rev = f" on {last_rev_str}" if last_rev_str else ""
         if approved_names:
             app_word = (
-                "one approval"
+                "1 approval"
                 if len(approved_names) == 1
                 else f"{len(approved_names)} approvals"
             )
             status_parts.append(
-                f"The PR has received {app_word} from {join_names(approved_names)}, "
-                f"while {join_names(changes_req_names)} {has_verb} requested changes "
-                f"and {be_verb} awaiting a response from the author."
+                f"Changes requested by {join_names(changes_req_names)}{on_rev} "
+                f"(after {app_word} from {join_names(approved_names)}); "
+                f"awaiting updated commits from @{author}."
             )
         else:
-            rev_noun = "Reviewer" if len(changes_req_names) == 1 else "Reviewers"
             status_parts.append(
-                f"{rev_noun} {join_names(changes_req_names)} {has_verb} requested changes "
-                f"and {be_verb} awaiting a response from the author."
+                f"Changes requested by {join_names(changes_req_names)}{on_rev}; "
+                f"awaiting updated commits or response from @{author}."
             )
         if pending_names:
-            status_parts.append(f"Also pending review from {join_names(pending_names)}.")
+            status_parts.append(
+                f"Additional review requested from {join_names(pending_names)}."
+            )
     elif rebase_requested:
         category = "Merge Conflicts" if has_conflicts else "Changes Requested"
         waiting_on = f"Author (@{author})"
         status_parts.append(
-            f"Awaiting the author to rebase onto the latest {base_branch} branch "
-            f"and re-run pre-commit checks."
+            f"Awaiting @{author} to rebase onto {base_branch} "
+            f"and re-run pre-commit and CI checks."
         )
         if pending_names:
-            status_parts.append(f"Pending review from {join_names(pending_names)}.")
+            status_parts.append(f"Reviewers assigned: {join_names(pending_names)}.")
     elif author_pushed_after_review:
         category = "Merge Conflicts" if has_conflicts else "Awaiting Re-Review"
         re_review_targets = list(dict.fromkeys(pending_names + changes_req_names))
+        on_push = f" on {last_commit_str}" if last_commit_str else ""
         if re_review_targets:
             waiting_on = (
                 f"Author (@{author}) & {join_names(re_review_targets)}"
@@ -683,8 +802,8 @@ def analyze_pr(
                 else f"Reviewer: {join_names(re_review_targets)}"
             )
             status_parts.append(
-                f"The author has committed updated changes; awaiting "
-                f"{join_names(re_review_targets)} to review the changes."
+                f"Author @{author} pushed updated commits{on_push} addressing review feedback; "
+                f"awaiting re-review from {join_names(re_review_targets)}."
             )
         else:
             last_rev = (
@@ -692,12 +811,12 @@ def analyze_pr(
             )
             waiting_on = f"Reviewer: {last_rev}"
             status_parts.append(
-                f"The author recently pushed updated commits addressing feedback from "
+                f"Author @{author} pushed updated commits{on_push} addressing feedback from "
                 f"{last_rev}; awaiting re-review."
             )
         if approved_names:
             app_word = (
-                "one approval"
+                "1 approval"
                 if len(approved_names) == 1
                 else f"{len(approved_names)} approvals"
             )
@@ -706,23 +825,21 @@ def analyze_pr(
             )
     elif approved_names:
         app_word = (
-            "one approval"
+            "1 approval"
             if len(approved_names) == 1
             else f"{len(approved_names)} approvals"
         )
         if suggested_names:
             category = "Merge Conflicts" if has_conflicts else "Changes Requested"
             waiting_on = f"Author (@{author})"
-            has_verb = "has" if len(suggested_names) == 1 else "have"
-            be_verb = "is" if len(suggested_names) == 1 else "are"
             status_parts.append(
-                f"The PR has received {app_word} from {join_names(approved_names)}, "
-                f"while {join_names(suggested_names)} {has_verb} left review comments "
-                f"and {be_verb} awaiting a response from the author."
+                f"Has {app_word} from {join_names(approved_names)}, "
+                f"while {join_names(suggested_names)} left review comments "
+                f"awaiting follow-up from @{author}."
             )
             if pending_names:
                 status_parts.append(
-                    f"Also pending review from {join_names(pending_names)}."
+                    f"Also awaiting review from {join_names(pending_names)}."
                 )
         elif pending_names:
             category = (
@@ -730,9 +847,8 @@ def analyze_pr(
             )
             waiting_on = f"Reviewer: {join_names(pending_names)}"
             status_parts.append(
-                f"The PR has received {app_word} from {join_names(approved_names)} "
-                f"and is awaiting a second review and approval from "
-                f"{join_names(pending_names)}."
+                f"Approved by {join_names(approved_names)} ({app_word}); "
+                f"awaiting 2nd review and LGTM from {join_names(pending_names)}."
             )
         else:
             category = (
@@ -742,27 +858,26 @@ def analyze_pr(
             )
             waiting_on = "Maintainers (Merge / 2nd Review)"
             status_parts.append(
-                f"The PR has received {app_word} from {join_names(approved_names)} "
-                f"and is awaiting final review/merge."
+                f"Approved by {join_names(approved_names)} ({app_word}); "
+                f"ready for final maintainer verification/merge."
             )
     elif suggested_names:
         category = "Merge Conflicts" if has_conflicts else "Changes Requested"
         waiting_on = f"Author (@{author})"
-        rev_noun = "Reviewer" if len(suggested_names) == 1 else "Reviewers"
-        has_verb = "has" if len(suggested_names) == 1 else "have"
-        be_verb = "is" if len(suggested_names) == 1 else "are"
+        on_rev = f" on {last_rev_str}" if last_rev_str else ""
         status_parts.append(
-            f"{rev_noun} {join_names(suggested_names)} {has_verb} left review comments "
-            f"and {be_verb} awaiting a response from the author."
+            f"Review feedback posted by {join_names(suggested_names)}{on_rev}; "
+            f"awaiting response or code update from @{author}."
         )
         if pending_names:
             status_parts.append(f"Also pending review from {join_names(pending_names)}.")
     elif author_pushed_followup and pending_names and not has_conflicts:
         category = "Awaiting Re-Review"
         waiting_on = f"Reviewer: {join_names(pending_names)}"
+        on_push = f" on {last_commit_str}" if last_commit_str else ""
         status_parts.append(
-            f"The author has committed updated changes; awaiting "
-            f"{join_names(pending_names)} to review the changes."
+            f"Author @{author} pushed follow-up commits{on_push}; "
+            f"awaiting review from {join_names(pending_names)}."
         )
     else:
         category = "Merge Conflicts" if has_conflicts else "Awaiting Review"
@@ -772,20 +887,22 @@ def analyze_pr(
             )
             rev_tail = f" from {join_names(pending_names)}" if pending_names else ""
             status_parts.append(
-                f"There are Gemini suggestions and merge conflicts to verify; "
-                f"currently awaiting review{rev_tail} and an update from the author."
+                f"Gemini review suggestions and merge conflicts against {base_branch} "
+                f"need resolution by @{author}; awaiting review{rev_tail}."
             )
         elif has_gemini_suggestions:
             rev_tail = f" from {join_names(pending_names)}" if pending_names else ""
             status_parts.append(
-                f"There are Gemini suggestions on the changes; "
-                f"currently awaiting review{rev_tail}."
+                f"Awaiting initial review{rev_tail} "
+                f"(Gemini Code Assist suggestions posted on the diff)."
             )
         elif pending_names:
-            status_parts.append(f"Awaiting review from {join_names(pending_names)}.")
+            status_parts.append(
+                f"Awaiting initial review from {join_names(pending_names)}."
+            )
         else:
             waiting_on = "Maintainers (Assign Reviewer)"
-            status_parts.append("Open and awaiting reviewer assignment.")
+            status_parts.append("Open external PR awaiting maintainer reviewer assignment.")
 
     author_replies = [
         d
@@ -806,14 +923,37 @@ def analyze_pr(
         and category in {"Changes Requested", "Merge Conflicts"}
     ):
         status_parts.append(
-            f"The author replied to comments on {fmt_date(last_author_reply_dt, tz)}."
+            f"Author replied to review comments on {fmt_date(last_author_reply_dt, tz)}."
         )
     if has_conflicts and "conflict" not in joined_lower:
         status_parts.append(
-            "Additionally, there are merge conflicts that need to be resolved."
+            f"Merge conflicts with {base_branch} must be resolved via rebase."
         )
     elif is_behind and "rebase" not in joined_lower:
         status_parts.append(f"Branch is behind {base_branch} and needs a rebase.")
+
+    if ci_summary["total"] > 0:
+        if ci_summary["failed"] > 0:
+            shown_fail = ci_summary["failed_names"][:3]
+            extra_fail = ci_summary["failed"] - len(shown_fail)
+            fail_list = ", ".join(shown_fail) + (
+                f" +{extra_fail} more" if extra_fail > 0 else ""
+            )
+            status_parts.append(
+                f"CI checks: {ci_summary['failed']} failed ({fail_list}), "
+                f"{ci_summary['passed']} passed, {ci_summary['pending']} pending "
+                f"({ci_summary['total']} total)."
+            )
+        elif ci_summary["pending"] > 0:
+            status_parts.append(
+                f"CI checks: {ci_summary['passed']} passed, {ci_summary['pending']} pending "
+                f"({ci_summary['total']} total, 0 failed)."
+            )
+        else:
+            status_parts.append(
+                f"CI checks: all {ci_summary['passed']} checks passed "
+                f"({ci_summary['total']} total)."
+            )
 
     today_date = now_local.date()
     created_local_date = created_dt.astimezone(tz).date() if created_dt else today_date
@@ -858,6 +998,7 @@ def analyze_pr(
         "changes_req_list": feedback_names,
         "approved_list": approved_names,
         "conflicts": "Yes" if has_conflicts else "No",
+        "ci_summary": ci_summary,
         "status": " ".join(status_parts),
     }
 
@@ -1636,7 +1777,7 @@ def build_summary_sheet(latest_snap: dict, all_snaps: list[dict]) -> str:
         f'<row r="{r}" ht="22" customHeight="1">'
         + xml_cell(
             f"A{r}",
-            f"Latest Update: {gen_str}   |   Schedule: Mon-Fri 5:00 PM (UTC+05:30)   |   Days Tracked: {len(all_snaps)}",
+            f"Latest Update: {gen_str}   |   Schedule: Daily 4:10 PM (UTC+05:30)   |   Days Tracked: {len(all_snaps)}",
             STYLE_SUBTITLE,
         )
         + "".join(
@@ -1847,7 +1988,7 @@ def write_workbook(
 
 
 def build_chat_message(snap: dict) -> str:
-    """[REPORT GEN] Build team Google Chat alert matching the daily 5 PM format."""
+    """[REPORT GEN] Build team Google Chat alert matching the daily 4:10 PM format."""
     rows = snap.get("rows", [])
     resolved = snap.get("resolved_since_prev", [])
     lines = [
@@ -1864,13 +2005,13 @@ def build_chat_message(snap: dict) -> str:
         return "\n".join(lines) + "\n"
 
     for item in rows:
+        last_act = item.get("last_action_iso") or item.get("last_action_on", "-")
         lines.extend(
             [
                 f"PR ID : [{item['pr_id']}]({item['url']})",
                 f"Title : {item['title']}",
                 f"Author : {item['author']}",
-                f"Created on : {item['created_on']}",
-                f"Last action taken on : {item['last_action_on']}",
+                f"Last action taken on : {last_act}",
                 f"Status : {item['status']}",
                 "",
             ]
@@ -1956,7 +2097,7 @@ def main() -> int:
     now_local = dt.datetime.now(tz)
     date_slug = now_local.strftime("%Y-%m-%d")
     day_name = now_local.strftime("%a")
-    generated_str = now_local.strftime("%b %d, %Y %I:%M %p %Z")
+    generated_str = fmt_std_ts(now_local)
 
     history_dir = args.output_dir / "history"
     daily_dir = args.output_dir / "daily"
@@ -2011,7 +2152,7 @@ def main() -> int:
         "day_name": day_name,
         "generated_at": generated_str,
         "generated_epoch": int(time.time()),
-        "source": "Automated GitHub Fetch (5 PM Bot)",
+        "source": "Automated GitHub Fetch (4:10 PM Bot)",
         "repo": args.repo,
         "total_open_prs": len(all_pulls),
         "resolved_since_prev": resolved,

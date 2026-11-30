@@ -16,18 +16,18 @@
 name: Cluster Toolkit Unified Reports Dashboard
 
 # [AUTO SCHEDULE]
-# Runs automatically every day (Monday-Sunday) at 10:30 UTC (4:00 PM Asia/Kolkata).
+# Runs automatically every day (Monday-Sunday) at 10:40 UTC (4:10 PM Asia/Kolkata).
 # Also supports manual one-click runs from the Actions tab (workflow_dispatch).
 # yamllint disable-line rule:truthy
 on:
   schedule:
-  - cron: "30 10 * * *"  # Daily 4:00 PM Asia/Kolkata (10:30 UTC)
+  - cron: "40 10 * * *"  # Daily 4:10 PM Asia/Kolkata (10:40 UTC)
   workflow_dispatch:
     inputs:
       min_age_days:
-        description: "Minimum PR age in days for stale external PR tracking"
+        description: "Minimum PR age in days for external PR tracking (default: 5 days)"
         required: false
-        default: "7"
+        default: "5"
         type: string
       exclude_quad:
         description: "Exclude *-quad partner PRs (included by default)"
@@ -81,7 +81,7 @@ jobs:
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         REPO_NAME: ${{ vars.CTK_REPORTS_TARGET_REPO || 'GoogleCloudPlatform/cluster-toolkit' }}
-        MIN_AGE_DAYS: ${{ inputs.min_age_days || '7' }}
+        MIN_AGE_DAYS: ${{ inputs.min_age_days || '5' }}
         EXCLUDE_QUAD: ${{ inputs.exclude_quad || 'false' }}
         SHEET_SHARE_URL: ${{ vars.STALE_PR_SHEET_URL || '' }}
       run: |

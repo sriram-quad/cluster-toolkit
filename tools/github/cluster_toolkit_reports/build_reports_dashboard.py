@@ -51,16 +51,31 @@ import stale_pr_collector as collector  # noqa: E402
 
 DEFAULT_REPO = "GoogleCloudPlatform/cluster-toolkit"
 DEFAULT_TZ = "Asia/Kolkata"
+MIN_PR_AGE_DAYS = 5
 TEMPLATE_PATH = SCRIPT_DIR / "reports_dashboard_template.html"
 PLACEHOLDER = "__REPORTS_DATA_JSON__"
 
 
+def fmt_std_ts(now_local: dt.datetime) -> str:
+    """Format a datetime into standardized YYYY-MM-DD HH:MM UTC+HH:MM format."""
+    off = now_local.strftime("%z")
+    tz_lbl = f"UTC{off[:3]}:{off[3:]}" if len(off) == 5 else (now_local.tzname() or "UTC")
+    return f"{now_local.strftime('%Y-%m-%d %H:%M')} {tz_lbl}"
+
+
 def sanitize_snapshots(snapshots: list[dict]) -> list[dict]:
-    """Normalize any legacy manual reporter labels before rendering."""
+    """Normalize legacy labels and enforce the minimum 5-day PR age threshold."""
     cleaned = copy.deepcopy(snapshots)
     for sn in cleaned:
         if "Manual Report" in (sn.get("source") or ""):
             sn["source"] = "Team Baseline Report"
+        if isinstance(sn.get("rows"), list):
+            sn["rows"] = [
+                r
+                for r in sn["rows"]
+                if r.get("days_open") is None
+                or int(r.get("days_open") or 0) >= MIN_PR_AGE_DAYS
+            ]
     return cleaned
 
 
@@ -368,7 +383,8 @@ def fetch_security_snapshot(
         if not raw:
             return "", ""
         parsed = dt.datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(tz)
-        return parsed.strftime("%Y-%m-%d"), parsed.strftime("%b %d, %Y")
+        iso = parsed.strftime("%Y-%m-%d")
+        return iso, iso
 
     all_cs: list[dict] = []
     for num in sorted(by_num.keys(), reverse=True):
@@ -601,7 +617,7 @@ def fetch_security_snapshot(
     latest_at = analyses[0].get("created_at", "") if analyses else ""
     return {
         "repo": repo,
-        "generated_at": now_local.strftime("%b %d, %Y %I:%M %p %Z"),
+        "generated_at": fmt_std_ts(now_local),
         "generated_date": now_local.strftime("%Y-%m-%d"),
         "code_scanning": {
             "open_count": len(open_cs),
@@ -625,13 +641,132 @@ def fetch_security_snapshot(
     }
 
 
+def fetch_all_pr_checks(
+    repo: str, head_sha: str, gh_headers: dict[str, str]
+) -> dict:
+    """Fetch ALL paginated live CI check runs and commit statuses without truncation."""
+    checks: dict = {
+        "total": 0,
+        "passed": 0,
+        "failed": 0,
+        "pending": 0,
+        "neutral": 0,
+        "failed_names": [],
+        "runs": [],
+    }
+    if not head_sha:
+        return checks
+
+    latest_runs: dict[tuple[str, str], dict] = {}
+    page = 1
+    fetched = 0
+    while page <= 10:
+        try:
+            cr = http_json(
+                f"https://api.github.com/repos/{repo}/commits/{head_sha}/check-runs"
+                f"?per_page=100&page={page}",
+                gh_headers,
+            )
+        except Exception:  # pylint: disable=broad-except
+            break
+        batch = cr.get("check_runs") or []
+        total_count = int(cr.get("total_count") or 0)
+        fetched += len(batch)
+        for run in batch:
+            name = (run.get("name") or "Check").strip()
+            app_name = ((run.get("app") or {}).get("name") or "Checks").strip()
+            key = (app_name.lower(), name.lower())
+            prev = latest_runs.get(key)
+            if prev is None or int(run.get("id") or 0) >= int(prev.get("id") or 0):
+                latest_runs[key] = run
+        if len(batch) < 100 or (total_count and fetched >= total_count):
+            break
+        page += 1
+
+    seen_names: set[str] = set()
+    for run in latest_runs.values():
+        name = (run.get("name") or "Check").strip()
+        seen_names.add(name.lower())
+        app_name = ((run.get("app") or {}).get("name") or "Checks").strip()
+        st_s = (run.get("status") or "").lower()
+        conc = (run.get("conclusion") or "").lower()
+        if st_s != "completed":
+            bkt = "pending"
+        elif conc == "success":
+            bkt = "passed"
+        elif conc in {"failure", "timed_out", "action_required", "startup_failure"}:
+            bkt = "failed"
+        else:
+            bkt = "neutral"
+        checks[bkt] += 1
+        if bkt == "failed":
+            checks["failed_names"].append(name)
+        checks["runs"].append(
+            {
+                "name": name,
+                "app": app_name,
+                "bucket": bkt,
+                "status": st_s or "completed",
+                "conclusion": conc or st_s or "pending",
+                "completed_at": (
+                    run.get("completed_at") or run.get("started_at") or ""
+                )[:10],
+                "url": run.get("html_url") or run.get("details_url") or "",
+            }
+        )
+
+    try:
+        st_res = http_json(
+            f"https://api.github.com/repos/{repo}/commits/{head_sha}/status?per_page=100",
+            gh_headers,
+        )
+        for st_item in st_res.get("statuses") or []:
+            ctx = (st_item.get("context") or "Status").strip()
+            if ctx.lower() in seen_names:
+                continue
+            seen_names.add(ctx.lower())
+            s_state = (st_item.get("state") or "").lower()
+            if s_state == "success":
+                bkt = "passed"
+            elif s_state in {"failure", "error"}:
+                bkt = "failed"
+            elif s_state == "pending":
+                bkt = "pending"
+            else:
+                bkt = "neutral"
+            checks[bkt] += 1
+            if bkt == "failed":
+                checks["failed_names"].append(ctx)
+            checks["runs"].append(
+                {
+                    "name": ctx,
+                    "app": "Commit Status",
+                    "bucket": bkt,
+                    "status": "completed" if bkt != "pending" else "in_progress",
+                    "conclusion": s_state or "pending",
+                    "completed_at": (
+                        st_item.get("updated_at") or st_item.get("created_at") or ""
+                    )[:10],
+                    "url": st_item.get("target_url") or "",
+                }
+            )
+    except Exception:  # pylint: disable=broad-except
+        pass
+
+    b_ord = {"failed": 0, "pending": 1, "passed": 2, "neutral": 3}
+    checks["runs"].sort(key=lambda x: (b_ord.get(x["bucket"], 9), x["name"].lower()))
+    checks["failed_names"].sort()
+    checks["total"] = len(checks["runs"])
+    return checks
+
+
 def fetch_newest_and_deep_prs(
     repo: str,
     latest_snap_rows: list[dict],
     gh_headers: dict[str, str],
     tz: ZoneInfo,
 ) -> tuple[dict, dict]:
-    """Fetch newest (< 14d) external PRs plus deep inspection payloads per PR."""
+    """Fetch eligible (>= 5d) external PRs plus full CI check runs and comments per PR."""
     rev_map = collector.load_reviewer_map(SCRIPT_DIR / "reviewer_map.json")
     client = collector.GitHubClient(reviewer_map=rev_map)
     now_local = dt.datetime.now(tz)
@@ -645,15 +780,26 @@ def fetch_newest_and_deep_prs(
         if "external" not in labels:
             continue
         cdt = collector.parse_gh_ts(pr_item.get("created_at"))
-        if not cdt or (now_local.date() - cdt.astimezone(tz).date()).days >= 14:
+        if not cdt:
             continue
-        row = collector.analyze_pr(client, repo, pr_item, now_local, tz, allow_extra_calls=True)
-        row["daily_change"] = "New" if row["days_open"] <= 2 else "Newest (<14d)"
+        age_days = (now_local.date() - cdt.astimezone(tz).date()).days
+        if age_days < MIN_PR_AGE_DAYS or age_days >= 14:
+            continue
+        row = collector.analyze_pr(
+            client, repo, pr_item, now_local, tz, allow_extra_calls=True
+        )
+        row["daily_change"] = "Active (5d+)"
         newest_rows.append(row)
-    newest_rows.sort(key=lambda r: (r["days_open"], -r["number"]))
+    newest_rows.sort(key=lambda r: -r["number"])
 
     pr_nums = sorted(
-        {r["number"] for r in latest_snap_rows} | {r["number"] for r in newest_rows}
+        {
+            r["number"]
+            for r in latest_snap_rows
+            if r.get("days_open") is None
+            or int(r.get("days_open") or 0) >= MIN_PR_AGE_DAYS
+        }
+        | {r["number"] for r in newest_rows}
     )
 
     def fmt_name(login: str) -> str:
@@ -684,38 +830,7 @@ def fetch_newest_and_deep_prs(
             gh_headers,
         )
 
-        checks: dict = {"passed": 0, "failed": 0, "pending": 0, "neutral": 0, "runs": []}
-        if head_sha:
-            try:
-                cr = http_json(
-                    f"https://api.github.com/repos/{repo}/commits/{head_sha}/check-runs?per_page=50",
-                    gh_headers,
-                )
-                for run in cr.get("check_runs") or []:
-                    st_s = (run.get("status") or "").lower()
-                    conc = (run.get("conclusion") or "").lower()
-                    if st_s != "completed":
-                        bkt = "pending"
-                    elif conc == "success":
-                        bkt = "passed"
-                    elif conc in {"failure", "timed_out", "action_required", "cancelled"}:
-                        bkt = "failed"
-                    else:
-                        bkt = "neutral"
-                    checks[bkt] += 1
-                    checks["runs"].append(
-                        {
-                            "name": run.get("name") or "Check",
-                            "bucket": bkt,
-                            "conclusion": conc or st_s,
-                            "url": run.get("html_url") or "",
-                        }
-                    )
-            except Exception:  # pylint: disable=broad-except
-                pass
-        b_ord = {"failed": 0, "pending": 1, "neutral": 2, "passed": 3}
-        checks["runs"].sort(key=lambda x: (b_ord.get(x["bucket"], 9), x["name"]))
-        checks["runs"] = checks["runs"][:16]
+        checks = fetch_all_pr_checks(repo, head_sha, gh_headers)
 
         commits = [
             {
@@ -838,7 +953,7 @@ def fetch_newest_and_deep_prs(
             deep[pr_key] = details
 
     newest_payload = {
-        "generated_at": now_local.strftime("%b %d, %Y %I:%M %p %Z"),
+        "generated_at": fmt_std_ts(now_local),
         "date": now_local.strftime("%Y-%m-%d"),
         "rows": newest_rows,
     }

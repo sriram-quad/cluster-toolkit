@@ -249,7 +249,7 @@
         <div class="flex items-center justify-between">
           <span class="font-semibold" style="color: var(--text-primary);">Auto-Sync</span>
           <span class="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>4:00 PM UTC+05:30
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>4:10 PM UTC+05:30
           </span>
         </div>
         <div style="color: var(--text-secondary);">Daily · Live GitHub API</div>
@@ -290,8 +290,8 @@
           <div class="lg:col-span-7 bento-card p-5 flex flex-col justify-between">
             <div class="flex items-center justify-between mb-4">
               <div>
-                <h2 class="text-sm font-semibold" style="color: var(--text-primary);">Stale PR Velocity</h2>
-                <p class="text-[11px] mt-0.5" style="color: var(--text-secondary);">Daily open stale PRs across recent 4:00 PM snapshots</p>
+                <h2 class="text-sm font-semibold" style="color: var(--text-primary);">External PRs Daily Trend (5d+)</h2>
+                <p class="text-[11px] mt-0.5" style="color: var(--text-secondary);">Daily open external PRs (5+ days old) across 4:10 PM snapshots</p>
               </div>
               <div class="flex items-center gap-3 text-[11px]" style="color: var(--text-secondary);">
                 <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-blue-600"></span>External</span>
@@ -330,24 +330,24 @@
 
         <!-- Sub-View: PR Tracker -->
         <div id="prsub-tracker" class="space-y-5">
-          <!-- Sticky-Header Triage Table with Avatars -->
+          <!-- Sticky-Header Triage Table with Avatars, Enhanced Status & Live CI Checks -->
           <div class="bento-card overflow-hidden">
             <div class="px-5 py-3.5 border-b flex flex-col gap-3" style="border-color: var(--border);">
               <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div class="flex flex-wrap items-center gap-2">
-                  <div id="prAgeModeSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
                   <div id="prTypeSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
+                  <div id="prCiSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
                   <div id="prFilterPills" class="flex flex-wrap items-center gap-1.5"></div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                   <select id="prSort" onchange="renderPrTable()"
                     class="px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer focus:outline-none"
                     style="background-color: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border);">
-                    <option value="days_open_desc">Sort: Oldest First</option>
-                    <option value="inactive_desc">Sort: Most Idle</option>
+                    <option value="priority">Sort: Priority (Conflicts / Failed CI)</option>
                     <option value="updated_first">Sort: Changed Today</option>
-                    <option value="conflicts_first">Sort: Conflicts First</option>
-                    <option value="number_asc">Sort: PR #</option>
+                    <option value="last_action_desc">Sort: Last Activity (Newest)</option>
+                    <option value="number_asc">Sort: PR # (Ascending)</option>
+                    <option value="number_desc">Sort: PR # (Descending)</option>
                   </select>
                   <span id="prCount" class="text-[11px] font-semibold tabular-nums pl-1" style="color: var(--text-secondary);"></span>
                 </div>
@@ -371,97 +371,48 @@
                     class="w-full pl-8 pr-3 py-1.5 text-[11px] rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/35"
                     style="background-color: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border);">
                 </div>
+                <span class="text-[10.5px] ml-auto px-2 py-0.5 rounded-md font-medium pill-slate">Showing PRs ≥ 5 days old</span>
               </div>
             </div>
-            <!-- Calendar Date Filter / Report Snapshot Row -->
+            <!-- Standardized Date Dropdown Filter Row -->
             <div class="px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2.5 text-[11px]" style="background-color: var(--bg-canvas); border-color: var(--border);">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="font-semibold" style="color: var(--text-secondary);">Date:</span>
                 <select id="prDateField" onchange="setPrDateField(this.value)"
-                  class="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer focus:outline-none"
+                  class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer focus:outline-none"
                   style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
                   <option value="report_date" selected>Report Date (Daily Snapshot)</option>
                   <option value="last_action">PR Last Activity</option>
-                  <option value="created">PR Created Date</option>
                 </select>
-                <div id="prDatePresets" class="inline-flex flex-wrap p-0.5 rounded-lg gap-0.5" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
+                <div id="prDatePresets" class="inline-flex items-center"></div>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <button type="button" id="prCalBtn" onclick="openPrToolbarCalendar(this)"
                   class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer transition hover:opacity-90"
                   style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
                   <svg class="w-3.5 h-3.5 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                  <span id="prCalLabel">Report: Latest</span>
+                  <span id="prCalLabel">Calendar</span>
                   <span class="opacity-60">▾</span>
                 </button>
                 <button type="button" id="prDateClearBtn" onclick="clearPrToolbarDate()" class="hidden px-2 py-1 rounded-lg text-[11px] font-semibold text-rose-600 hover:underline">Reset</button>
               </div>
             </div>
-            <!-- Smart Snapshot Hint Banner (when filtering PR activity on a date that has a saved daily report) -->
+            <!-- Smart Snapshot Hint Banner -->
             <div id="prDateSnapHint" class="hidden px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 text-[11px]"
               style="background-color: var(--bg-active); border-color: var(--border); color: var(--text-active);"></div>
-            <div class="overflow-x-auto max-h-[540px] scrollbar-thin">
+            <div class="overflow-x-auto max-h-[600px] scrollbar-thin">
               <table class="w-full text-left border-collapse">
                 <thead class="sticky top-0 z-10">
                   <tr class="text-[11px] font-semibold border-b" style="background-color: var(--bg-subtle); color: var(--text-secondary); border-color: var(--border);">
                     <th class="py-3 px-5 w-28">PR</th>
-                    <th class="py-3 px-3 min-w-[260px]">Title &amp; Author</th>
-                    <th class="py-3 px-3 w-28">Age / Idle</th>
-                    <th class="py-3 px-3 w-36">Status</th>
-                    <th class="py-3 px-3 w-56">Next Owner</th>
-                    <th class="py-3 px-4 w-10 text-right"></th>
+                    <th class="py-3 px-3 min-w-[230px]">Title &amp; Author</th>
+                    <th class="py-3 px-3 min-w-[300px]">Status &amp; Description</th>
+                    <th class="py-3 px-3 w-44">CI Checks</th>
+                    <th class="py-3 px-3 w-48">Next Owner</th>
+                    <th class="py-3 px-4 w-8 text-right"></th>
                   </tr>
                 </thead>
                 <tbody id="prTableBody" class="divide-y text-xs" style="border-color: var(--border);"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-
-        <!-- Sub-View: Current PRs (< 14 days open) -->
-        <div id="prsub-newest" class="hidden space-y-4">
-          <div class="bento-card overflow-hidden">
-            <div class="px-5 py-3.5 border-b flex flex-col lg:flex-row lg:items-center justify-between gap-3" style="border-color: var(--border);">
-              <div class="flex flex-wrap items-center gap-2.5">
-                <div>
-                  <h2 class="text-sm font-semibold" style="color: var(--text-primary);">Current External &amp; Quadrant PRs (&lt; 14 Days)</h2>
-                  <p class="text-[11px]" style="color: var(--text-secondary);">Open non-draft PRs created within the last 14 days — click any row for full CI checks, reviews &amp; commits.</p>
-                </div>
-              </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <div id="newestTypeSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
-                <select id="newestAuthorFilter" onchange="setNewestAuthor(this.value)"
-                  class="px-2.5 py-1.5 rounded-xl text-xs font-medium cursor-pointer focus:outline-none"
-                  style="background-color: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border);">
-                  <option value="all">Author: All</option>
-                </select>
-                <input type="text" id="newestPersonSearch" oninput="setNewestPersonQuery(this.value)" placeholder="Search author / reviewer..."
-                  class="px-3 py-1.5 text-xs rounded-xl w-44 focus:outline-none focus:ring-2 focus:ring-blue-500/35"
-                  style="background-color: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border);">
-                <select id="newestSort" onchange="renderNewestTable()"
-                  class="px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer focus:outline-none"
-                  style="background-color: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border);">
-                  <option value="newest_first">Sort: Newest First</option>
-                  <option value="oldest_first">Sort: Oldest (&lt;14d) First</option>
-                  <option value="conflicts_first">Sort: Conflicts First</option>
-                  <option value="number_desc">Sort: PR # (Highest)</option>
-                </select>
-                <span id="newestCount" class="text-[11px] font-semibold tabular-nums pl-1" style="color: var(--text-secondary);"></span>
-              </div>
-            </div>
-            <div class="overflow-x-auto max-h-[560px] scrollbar-thin">
-              <table class="w-full text-left border-collapse">
-                <thead class="sticky top-0 z-10">
-                  <tr class="text-[11px] font-semibold border-b" style="background-color: var(--bg-subtle); color: var(--text-secondary); border-color: var(--border);">
-                    <th class="py-3 px-5 w-28">PR</th>
-                    <th class="py-3 px-3 min-w-[260px]">Title &amp; Author</th>
-                    <th class="py-3 px-3 w-28">Age / Idle</th>
-                    <th class="py-3 px-3 w-36">Status</th>
-                    <th class="py-3 px-3 w-56">Next Owner</th>
-                    <th class="py-3 px-4 w-10 text-right"></th>
-                  </tr>
-                </thead>
-                <tbody id="newestTableBody" class="divide-y text-xs" style="border-color: var(--border);"></tbody>
               </table>
             </div>
           </div>
@@ -528,7 +479,9 @@
                 <p class="text-xs" style="color: var(--text-secondary);">Ready to share directly in your team's Google Chat space.</p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                <div id="chatDatePills" class="inline-flex flex-wrap p-0.5 rounded-xl gap-0.5" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
+                <select id="chatDateSelect" onchange="onPrDateChange(this.value)"
+                  class="px-3 py-1.5 rounded-xl text-xs font-semibold font-mono cursor-pointer focus:outline-none"
+                  style="background-color: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border);"></select>
                 <select id="prChatScope" onchange="renderPrChat()"
                   class="px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer"
                   style="background-color: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border);">
@@ -579,7 +532,7 @@
                 <option value="report_date" selected>Report Date (Full Day Snapshot)</option>
                 <option value="opened_range">Alert Opened Range</option>
               </select>
-              <div id="csDatePresets" class="inline-flex flex-wrap p-0.5 rounded-lg gap-0.5" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
+              <div id="csDatePresets" class="inline-flex items-center"></div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <button type="button" id="csCalBtn" onclick="openCsToolbarCalendar(this)"
@@ -653,7 +606,7 @@
                 <option value="report_date" selected>Report Date (Full Day Snapshot)</option>
                 <option value="published_range">CVE Published Range</option>
               </select>
-              <div id="vulnDatePresets" class="inline-flex flex-wrap p-0.5 rounded-lg gap-0.5" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
+              <div id="vulnDatePresets" class="inline-flex items-center"></div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <button type="button" id="vulnCalBtn" onclick="openVulnToolbarCalendar(this)"
@@ -782,25 +735,21 @@
     const CS = SEC.code_scanning || { alerts: [] };
     const VULN = SEC.vulnerabilities || { alerts: [], repo_advisories: [] };
 
+    const MIN_PR_AGE_DAYS = 5;
     const st = {
       task: 'home',
       search: '',
       snapIdx: Math.max(0, SNAPS.length - 1),
       snapNotice: '',
       prTab: 'tracker',
-      prCharts: true,
-      prAgeMode: 'stale14',
       prType: 'all',
-      newestType: 'all',
-      newestAuthor: 'all',
-      newestPersonQuery: '',
+      prCi: 'all',
       prKpi: 'all',
       prCat: 'all',
       prAuthor: 'all',
       prRev: 'all',
       prPersonQuery: '',
       queueScope: 'all',
-      queueAge: 'all',
       prDateField: 'report_date',
       prDatePreset: 'all',
       prDateFrom: '',
@@ -811,6 +760,9 @@
       drawerPrNum: null,
       drawerPrTab: 'overview',
       drawerCommentMode: 'all',
+      drawerCheckBucket: 'all',
+      drawerCheckApp: 'all',
+      drawerCheckQuery: '',
       csState: 'open',
       csSev: 'all',
       csRule: 'all',
@@ -850,11 +802,31 @@
     }
     const MON_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     const MON_FULL = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    /* Standardized ISO-8601 Date Formatter (YYYY-MM-DD) used across the entire dashboard */
     function fmtPrettyIso(iso) {
-      if (!iso || iso.length < 10) return iso || '';
-      const [y, m, d] = iso.split('-');
-      const mn = MON_NAMES[parseInt(m, 10) - 1] || m;
-      return `${mn} ${parseInt(d, 10)}, ${y}`;
+      return toIsoDate(iso, iso) || (iso || '');
+    }
+    function fmtDate(iso, displayStr = '') {
+      return toIsoDate(iso, displayStr) || '-';
+    }
+    function fmtStdTimestamp(raw) {
+      const s = String(raw || '').trim();
+      if (!s) return '-';
+      if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s;
+      const iso = toIsoDate('', s);
+      const tm = s.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+      if (iso && tm) {
+        let hh = parseInt(tm[1], 10);
+        const ap = tm[3].toUpperCase();
+        if (ap === 'PM' && hh < 12) hh += 12;
+        if (ap === 'AM' && hh === 12) hh = 0;
+        return `${iso} ${String(hh).padStart(2, '0')}:${tm[2]} UTC+05:30`;
+      }
+      return iso || s;
+    }
+    function normalizeTextDates(text) {
+      return String(text || '').replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2}),\s*(\d{4})\b/gi,
+        (_, mon, d, y) => `${y}-${MONTHS[mon.toLowerCase()] || '01'}-${String(d).padStart(2, '0')}`);
     }
 
     /* ================= VISUAL INTERACTIVE CALENDAR RANGE POPOVER ================= */
@@ -896,9 +868,7 @@
         return evs;
       }
       if (target === 'pr') {
-        return getActiveStaleRows().map(r => st.prDateField === 'created'
-          ? toIsoDate(r.created_iso, r.created_on)
-          : toIsoDate(r.last_action_iso, r.last_action_on)).filter(Boolean);
+        return getEligiblePrRows().map(r => toIsoDate(r.last_action_iso, r.last_action_on)).filter(Boolean);
       }
       if (target === 'cs') {
         return (CS.alerts || []).map(a => toIsoDate(a.created_iso, a.created_on)).filter(Boolean);
@@ -1102,8 +1072,8 @@
             return `<button type="button" onclick="onPrDateChange(${i}); closeCalPopover();"
               class="t-row flex items-center justify-between gap-2 text-left px-2.5 py-1.5 rounded-lg transition"
               style="${on ? 'background-color:var(--bg-active); color:var(--text-active); font-weight:600;' : 'color:var(--text-primary); font-weight:500;'}">
-              <span class="truncate">${esc(fmtPrettyIso(s.date).replace(', 2026', ''))} (${esc(s.day_name || '')})${isLat ? ' · Latest' : ''}</span>
-              <span class="text-[10px] tabular-nums opacity-75 shrink-0">${(s.rows || []).length} PRs</span>
+              <span class="truncate font-mono">${esc(fmtPrettyIso(s.date))} (${esc(s.day_name || '')})${isLat ? ' · Latest' : ''}</span>
+              <span class="text-[10px] tabular-nums opacity-75 shrink-0">${getEligiblePrRows(s).length} PRs</span>
             </button>`;
           }).join('');
       } else if (cal.target === 'cs_snap') {
@@ -1162,10 +1132,10 @@
       cal.draftTo = to || '';
 
       const titleMap = {
-        snap: 'Pick External PRs Report Date (4:00 PM Snapshots)',
+        snap: 'Pick External PRs Report Date (4:10 PM Snapshots)',
         cs_snap: 'Pick Code Scanning Report Date (Exact Historical View)',
         vuln_snap: 'Pick Security Vulnerabilities Report Date (As of Day)',
-        pr: `Filter PRs in ${fmtPrettyIso(curSnap().date)} Report · ${st.prDateField === 'created' ? 'Created Date' : 'Last Activity'}`,
+        pr: `Filter PRs in ${fmtPrettyIso(curSnap().date)} Report · Last Activity`,
         cs: 'Code Scanning · Alert Opened Range',
         vuln: 'Security Vulnerabilities · CVE Published Range'
       };
@@ -1179,7 +1149,7 @@
 
       const counts = {};
       if (target === 'snap') {
-        SNAPS.forEach(s => { if (s.date) counts[s.date] = (s.rows || []).length; });
+        SNAPS.forEach(s => { if (s.date) counts[s.date] = getEligiblePrRows(s).length; });
       } else {
         getCalDatesForTarget(target).forEach(d => { counts[d] = (counts[d] || 0) + 1; });
       }
@@ -1329,7 +1299,7 @@
           : '<span class="cal-dot" style="background:transparent;"></span>';
         let tip = '';
         if (isPrSnap) {
-          tip = cnt > 0 ? `${fmtPrettyIso(iso)} · ${cnt} PRs in daily report` : `${fmtPrettyIso(iso)} · No 4:00 PM snapshot (clicks snap to nearest)`;
+          tip = cnt > 0 ? `${fmtPrettyIso(iso)} · ${cnt} PRs in daily report` : `${fmtPrettyIso(iso)} · No 4:10 PM snapshot (clicks snap to nearest)`;
         } else if (cal.target === 'cs_snap') {
           tip = `${fmtPrettyIso(iso)} · Click to view full CodeQL report on this date${cnt > 0 ? ` (${cnt} alert change${cnt === 1 ? '' : 's'})` : ''}`;
         } else if (cal.target === 'vuln_snap') {
@@ -1603,8 +1573,55 @@
     }
 
     /* ================= TOP BAR & NAVIGATION ================= */
+    function getEligiblePrRows(snap = curSnap()) {
+      return (snap.rows || []).filter(r => r.days_open == null || Number(r.days_open) >= MIN_PR_AGE_DAYS);
+    }
+
+    function getPrChecks(num, row = null) {
+      const d = PR_DETAILS[String(num)] || {};
+      if (d.checks && (Array.isArray(d.checks.runs) && d.checks.runs.length || (d.checks.total || d.checks.passed || d.checks.failed || d.checks.pending))) {
+        const ck = d.checks;
+        const runs = ck.runs || [];
+        const total = ck.total != null ? ck.total : (runs.length || ((ck.passed || 0) + (ck.failed || 0) + (ck.pending || 0) + (ck.neutral || 0)));
+        const failedNames = (ck.failed_names && ck.failed_names.length)
+          ? ck.failed_names
+          : runs.filter(x => x.bucket === 'failed').map(x => x.name);
+        return {
+          total,
+          passed: ck.passed || 0,
+          failed: ck.failed || 0,
+          pending: ck.pending || 0,
+          neutral: ck.neutral || 0,
+          failed_names: failedNames,
+          runs
+        };
+      }
+      if (row && row.ci_summary && row.ci_summary.total > 0) {
+        return { ...row.ci_summary, runs: [] };
+      }
+      return { total: 0, passed: 0, failed: 0, pending: 0, neutral: 0, failed_names: [], runs: [] };
+    }
+
+    function getEnhancedPrStatus(r) {
+      let base = normalizeTextDates(r.status || '');
+      const ck = getPrChecks(r.number, r);
+      if (ck.total > 0 && !/ci checks:/i.test(base)) {
+        if (ck.failed > 0) {
+          const shown = ck.failed_names.slice(0, 3);
+          const extra = ck.failed - shown.length;
+          const names = shown.join(', ') + (extra > 0 ? ` +${extra} more` : '');
+          base += ` CI checks: ${ck.failed} failed${names ? ` (${names})` : ''}, ${ck.passed} passed, ${ck.pending} pending (${ck.total} total).`;
+        } else if (ck.pending > 0) {
+          base += ` CI checks: ${ck.passed} passed, ${ck.pending} pending (${ck.total} total, 0 failed).`;
+        } else {
+          base += ` CI checks: all ${ck.passed} checks passed (${ck.total} total).`;
+        }
+      }
+      return base.trim();
+    }
+
     function initCounts() {
-      const prN = (curSnap().rows || []).length;
+      const prN = getEligiblePrRows().length;
       const csN = getDateFilteredCsAlerts().length;
       const vN = getDateFilteredVulnIndexed().length;
       document.getElementById('navCountPr').textContent = prN;
@@ -1614,7 +1631,7 @@
 
     function onGlobalSearch(val) {
       st.search = (val || '').trim().toLowerCase();
-      if (st.task === 'stale_prs') { renderPrTable(); renderNewestTable(); }
+      if (st.task === 'stale_prs') renderPrTable();
       if (st.task === 'code_scanning') renderCsTable();
       if (st.task === 'vulnerabilities') renderVulnList();
     }
@@ -1632,61 +1649,78 @@
 
       if (st.task === 'home') {
         L.innerHTML = `<h1 class="text-base font-bold tracking-tight" style="color:var(--text-primary);">Reports Overview</h1>`;
-        R.innerHTML = `<span class="text-xs" style="color:var(--text-secondary);">Updated ${esc(SEC.generated_at || curSnap().generated_at)}</span>
+        R.innerHTML = `<span class="text-xs font-mono" style="color:var(--text-secondary);">Updated ${esc(fmtStdTimestamp(SEC.generated_at || curSnap().generated_at))}</span>
           ${DATA.sheetUrl ? `<a href="${esc(DATA.sheetUrl)}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 transition" style="background-color:var(--accent);">Export Sheet ↗</a>` : ''}`;
       } else if (st.task === 'stale_prs') {
         const sn = curSnap();
-        const isLat = st.snapIdx === SNAPS.length - 1;
+        const eligCount = getEligiblePrRows(sn).length;
         const inChat = st.prTab === 'chat';
+        const snapOpts = SNAPS.map((s, i) => ({ s, i })).reverse().map(({ s, i }) => {
+          const isLat = i === SNAPS.length - 1;
+          const cnt = getEligiblePrRows(s).length;
+          return `<option value="${i}" ${i === st.snapIdx ? 'selected' : ''}>${esc(fmtPrettyIso(s.date))} (${esc(s.day_name || '')})${isLat ? ' · Latest' : ''} — ${cnt} PRs</option>`;
+        }).join('');
         L.innerHTML = `<h1 class="text-base font-bold tracking-tight" style="color:var(--text-primary);">${inChat ? 'External PRs · Daily Chat Alert' : 'External PRs'}</h1>
-          <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold pill-blue">${(sn.rows || []).length} tracked</span>`;
+          <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold pill-blue">${eligCount} PRs (5d+)</span>`;
         R.innerHTML = `${inChat ? '' : searchBox}
-          <button type="button" id="snapCalBtn" onclick="openCalPopover('snap', this)" title="Pick any daily report snapshot date"
-            class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition hover:opacity-90"
-            style="background-color:var(--bg-active); color:var(--text-active); border:1px solid var(--accent);">
-            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            <span>Report Date: ${esc(fmtPrettyIso(sn.date))} (${esc(sn.day_name || '')})${isLat ? ' · Latest' : ''}</span>
-            <span class="opacity-70">▾</span>
-          </button>
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold" style="background-color:var(--bg-active); color:var(--text-active); border:1px solid var(--accent);">
+            <span class="text-[11px] opacity-80">Report Date:</span>
+            <select id="topSnapSelect" onchange="onPrDateChange(this.value)" class="bg-transparent font-mono text-xs font-semibold cursor-pointer focus:outline-none pr-1" style="color:var(--text-active);">${snapOpts}</select>
+            <button type="button" id="snapCalBtn" onclick="openCalPopover('snap', this)" title="Open visual calendar picker" class="pl-1.5 border-l opacity-80 hover:opacity-100" style="border-color:var(--accent);">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </button>
+          </div>
           <button type="button" onclick="togglePrChatAlert()" class="px-3 py-1.5 rounded-xl text-xs font-semibold transition hover:opacity-90"
             style="${inChat ? 'background-color:var(--bg-active); color:var(--text-active); border:1px solid var(--accent);' : 'background-color:var(--bg-subtle); color:var(--text-primary); border:1px solid var(--border);'}">${inChat ? '← Back to PR Table' : 'Daily Chat Alert'}</button>
           ${DATA.sheetUrl ? `<a href="${esc(DATA.sheetUrl)}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 transition" style="background-color:var(--accent);">Export Sheet ↗</a>` : ''}`;
       } else if (st.task === 'code_scanning') {
         const csDt = getCsActiveReportDate();
-        const isLat = !st.csReportDate || csDt === getCsLatestDate();
+        const latDt = getCsLatestDate();
         const openN = getCsAlertsAsOf(csDt).length;
+        const csM = getCsMilestones();
+        const hasCur = csM.some(m => m.date === csDt);
+        const csOpts = [
+          ...(hasCur ? [] : [{ date: csDt, tag: `${openN} open` }]),
+          ...csM
+        ].map(m => `<option value="${esc(m.date)}" ${m.date === csDt ? 'selected' : ''}>${esc(m.date)}${m.date === latDt ? ' · Latest' : ''} (${esc(m.tag)})</option>`).join('');
         const badgeTxt = st.csDateMode === 'exact_day'
           ? `${getCsEventsOnDay(csDt).length} events · ${openN} open`
           : `${openN} open · CodeQL`;
         L.innerHTML = `<h1 class="text-base font-bold tracking-tight" style="color:var(--text-primary);">Code Scanning Alerts</h1>
           <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold pill-med">${badgeTxt}</span>`;
         R.innerHTML = `${searchBox}
-          <button type="button" id="csSnapCalBtn" onclick="openCalPopover('cs_snap', this, true)" title="Pick any Code Scanning report date (full open report)"
-            class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition hover:opacity-90"
-            style="background-color:var(--bg-active); color:var(--text-active); border:1px solid var(--accent);">
-            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            <span>Report Date: ${esc(fmtPrettyIso(csDt))}${isLat ? ' · Latest' : ''}</span>
-            <span class="opacity-70">▾</span>
-          </button>
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold" style="background-color:var(--bg-active); color:var(--text-active); border:1px solid var(--accent);">
+            <span class="text-[11px] opacity-80">Report Date:</span>
+            <select id="topCsDateSelect" onchange="setCsReportDate(this.value, 'report_date')" class="bg-transparent font-mono text-xs font-semibold cursor-pointer focus:outline-none pr-1" style="color:var(--text-active);">${csOpts}</select>
+            <button type="button" id="csSnapCalBtn" onclick="openCalPopover('cs_snap', this, true)" title="Open visual calendar picker" class="pl-1.5 border-l opacity-80 hover:opacity-100" style="border-color:var(--accent);">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </button>
+          </div>
           <button type="button" onclick="copyCsSummary(this)" class="px-3 py-1.5 rounded-xl text-xs font-semibold transition" style="background-color:var(--bg-subtle); color:var(--text-primary); border:1px solid var(--border);">Copy Report</button>
           <a href="https://github.com/GoogleCloudPlatform/cluster-toolkit/security/code-scanning" target="_blank" rel="noopener noreferrer" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 transition" style="background-color:var(--accent);">GitHub CodeQL ↗</a>`;
       } else if (st.task === 'vulnerabilities') {
         const vDt = getVulnActiveReportDate();
-        const isLat = !st.vulnReportDate || vDt === getVulnLatestDate();
+        const latDt = getVulnLatestDate();
         const openN = getVulnIndexedAsOf(vDt).length;
+        const vM = getVulnMilestones();
+        const hasCur = vM.some(m => m.date === vDt);
+        const vOpts = [
+          ...(hasCur ? [] : [{ date: vDt, tag: `${openN} CVEs` }]),
+          ...vM
+        ].map(m => `<option value="${esc(m.date)}" ${m.date === vDt ? 'selected' : ''}>${esc(m.date)}${m.date === latDt ? ' · Latest' : ''} (${esc(m.tag)})</option>`).join('');
         const badgeTxt = st.vulnDateMode === 'exact_day'
           ? `${getVulnIndexedOnDay(vDt).length} new · ${openN} open`
           : `${openN} CVEs`;
         L.innerHTML = `<h1 class="text-base font-bold tracking-tight" style="color:var(--text-primary);">Security Vulnerabilities</h1>
           <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold pill-high">${badgeTxt}</span>`;
         R.innerHTML = `${searchBox}
-          <button type="button" id="vulnSnapCalBtn" onclick="openCalPopover('vuln_snap', this, true)" title="Pick any Vulnerabilities report date (full open report)"
-            class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition hover:opacity-90"
-            style="background-color:var(--bg-active); color:var(--text-active); border:1px solid var(--accent);">
-            <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            <span>Report Date: ${esc(fmtPrettyIso(vDt))}${isLat ? ' · Latest' : ''}</span>
-            <span class="opacity-70">▾</span>
-          </button>
+          <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold" style="background-color:var(--bg-active); color:var(--text-active); border:1px solid var(--accent);">
+            <span class="text-[11px] opacity-80">Report Date:</span>
+            <select id="topVulnDateSelect" onchange="setVulnReportDate(this.value, 'report_date')" class="bg-transparent font-mono text-xs font-semibold cursor-pointer focus:outline-none pr-1" style="color:var(--text-active);">${vOpts}</select>
+            <button type="button" id="vulnSnapCalBtn" onclick="openCalPopover('vuln_snap', this, true)" title="Open visual calendar picker" class="pl-1.5 border-l opacity-80 hover:opacity-100" style="border-color:var(--accent);">
+              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </button>
+          </div>
           <button type="button" onclick="copyVulnSummary(this)" class="px-3 py-1.5 rounded-xl text-xs font-semibold transition" style="background-color:var(--bg-subtle); color:var(--text-primary); border:1px solid var(--border);">Copy Report</button>
           <a href="https://github.com/GoogleCloudPlatform/cluster-toolkit/security/dependabot" target="_blank" rel="noopener noreferrer" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 transition" style="background-color:var(--accent);">GitHub Dependabot ↗</a>`;
       }
@@ -1721,20 +1755,21 @@
 
     /* ================= VIEW 0: OVERVIEW ================= */
     function renderHome() {
-      const prs = curSnap().rows || [];
+      const prs = getEligiblePrRows(curSnap());
       const prev = prvSnap();
       const csA = CS.alerts || [];
       const vA = VULN.alerts || [];
-      const prTrend = SNAPS.map(s => (s.rows || []).length);
-      const prDelta = prev ? prs.length - (prev.rows || []).length : 0;
+      const prTrend = SNAPS.map(s => getEligiblePrRows(s).length);
+      const prDelta = prev ? prs.length - getEligiblePrRows(prev).length : 0;
       const csHi = csA.filter(a => a.severity === 'High').length;
       const vCrit = vA.filter(v => v.severity === 'Critical').length;
       const vHi = vA.filter(v => v.severity === 'High').length;
       const prConf = prs.filter(r => r.conflicts === 'Yes' || r.category === 'Merge Conflicts').length;
+      const prCiFail = prs.filter(r => getPrChecks(r.number, r).failed > 0).length;
 
       document.getElementById('homeKpis').innerHTML = [
         bentoKpiHtml({
-          label: 'External PRs', val: prs.length, sub: `${prs.filter(r => r.contributor_type === 'External').length} External · ${prs.filter(r => r.contributor_type !== 'External').length} Quadrant`,
+          label: 'External PRs (5d+)', val: prs.length, sub: `${prs.filter(r => r.contributor_type === 'External').length} External · ${prs.filter(r => r.contributor_type !== 'External').length} Quadrant`,
           delta: `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${prDelta > 0 ? 'pill-high' : 'pill-green'}">${prDelta >= 0 ? '+' + prDelta : prDelta}</span>`,
           spark: prTrend, color: '#2563eb', onclick: "selectTask('stale_prs')"
         }),
@@ -1751,22 +1786,22 @@
           color: '#e11d48', onclick: "selectTask('vulnerabilities')"
         }),
         bentoKpiHtml({
-          label: 'Immediate Attention', val: vCrit + vHi + csHi + prConf, sub: `${vCrit + vHi + csHi} Crit/High sec · ${prConf} PR conflicts`,
+          label: 'Immediate Attention', val: vCrit + vHi + csHi + prConf, sub: `${vCrit + vHi + csHi} Crit/High sec · ${prConf} conflicts · ${prCiFail} CI fail`,
           delta: `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-purple">Priority</span>`,
           progress: 68, color: '#6366f1', onclick: ''
         })
       ].join('');
 
-      // Smooth SVG Area + Points Trend Chart
+      // Smooth SVG Area + Points Trend Chart (Standardized YYYY-MM-DD labels)
       const recent = SNAPS.slice(-8);
-      const maxV = Math.max(1, ...recent.map(s => (s.rows || []).length));
-      const W = 520, H = 156, padL = 26, padR = 16, padT = 18, padB = 28;
+      const maxV = Math.max(1, ...recent.map(s => getEligiblePrRows(s).length));
+      const W = 520, H = 156, padL = 26, padR = 24, padT = 18, padB = 28;
       const plotW = W - padL - padR, plotH = H - padT - padB;
       const pts = recent.map((s, i) => {
         const x = padL + (recent.length > 1 ? (i / (recent.length - 1)) * plotW : plotW / 2);
-        const tot = (s.rows || []).length;
+        const tot = getEligiblePrRows(s).length;
         const y = padT + plotH - (tot / (maxV + 2)) * plotH;
-        return { x, y, tot, lbl: (s.date || '').slice(5), day: s.day_name || '', idx: SNAPS.indexOf(s) };
+        return { x, y, tot, lbl: fmtPrettyIso(s.date), day: s.day_name || '', idx: SNAPS.indexOf(s) };
       });
       const poly = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
       const area = `${pts[0].x.toFixed(1)},${padT + plotH} ${poly} ${pts[pts.length - 1].x.toFixed(1)},${padT + plotH}`;
@@ -1785,7 +1820,7 @@
             <g class="cursor-pointer" onclick="st.snapIdx=${p.idx}; selectTask('stale_prs')">
               <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4" fill="var(--bg-surface)" stroke="#2563eb" stroke-width="2.2"/>
               <text x="${p.x.toFixed(1)}" y="${(p.y - 9).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--text-primary)">${p.tot}</text>
-              <text x="${p.x.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9.5" fill="var(--text-secondary)">${esc(p.lbl)}</text>
+              <text x="${p.x.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="8.5" fill="var(--text-secondary)">${esc(p.lbl)}</text>
             </g>`).join('')}
         </svg>`;
 
@@ -1797,7 +1832,7 @@
 
       // 3 Launch Cards
       const rCards = [
-        { id: 'stale_prs', title: 'External PRs', val: prs.length, pill: 'pill-blue', meta: `${prConf} merge conflicts · ${prs.filter(isWaitRev).length} awaiting review`, desc: 'Track open external & Quadrant PRs, current (< 14d) PRs, reviewer queues, and PR comments.' },
+        { id: 'stale_prs', title: 'External PRs (5d+)', val: prs.length, pill: 'pill-blue', meta: `${prConf} conflicts · ${prCiFail} with CI failures · ${prs.filter(isWaitRev).length} awaiting review`, desc: 'Track open external & Quadrant PRs (5+ days old) with enhanced status descriptions, full live CI checks, and PR comments.' },
         { id: 'code_scanning', title: 'Code Scanning Alerts', val: csA.length, pill: 'pill-med', meta: `${csHi} High · ${csA.length - csHi} Medium · ${CS.main_open_count} on main`, desc: 'Inspect every live GitHub CodeQL finding with rule IDs, CWE tags, and exact file lines.' },
         { id: 'vulnerabilities', title: 'Security Vulnerabilities', val: vA.length, pill: 'pill-high', meta: `${vCrit} Critical · ${vHi} High · ${(VULN.repo_advisories || []).length} repo advisory`, desc: 'Review each dependency vulnerability across PyPI & Go packages with fixed target versions.' }
       ];
@@ -1849,7 +1884,7 @@
       st.prDatePreset = 'all';
       st.prDiffToIdx = st.snapIdx;
       st.prDiffFromIdx = Math.max(0, st.snapIdx - 1);
-      st.snapNotice = `No 4:00 PM daily report saved on ${fmtPrettyIso(pickedIso)} — showing nearest tracked report: ${fmtPrettyIso(SNAPS[best].date)} (${SNAPS[best].day_name || ''}).`;
+      st.snapNotice = `No 4:10 PM daily report saved on ${fmtPrettyIso(pickedIso)} — showing nearest tracked report: ${fmtPrettyIso(SNAPS[best].date)} (${SNAPS[best].day_name || ''}).`;
       initCounts();
       renderTopBar();
       renderPrView();
@@ -1891,26 +1926,35 @@
       const fldEl = document.getElementById('prDateField');
       if (fldEl && fldEl.value !== st.prDateField) fldEl.value = st.prDateField;
 
-      if (st.prDateField === 'report_date') {
-        // Show 1-click daily report snapshot pills right inline!
-        const recent = SNAPS.map((s, i) => ({ s, i })).slice(-6).reverse();
-        document.getElementById('prDatePresets').innerHTML = recent.map(({ s, i }) => {
-          const on = i === st.snapIdx;
-          const lbl = fmtPrettyIso(s.date).replace(', 2026', '');
-          return `<button type="button" onclick="onPrDateChange(${i})" class="px-2 py-0.5 rounded-md text-[11px] font-semibold transition"
-            style="${on ? 'background-color:var(--bg-surface);color:var(--text-active);box-shadow:0 1px 2px rgba(15,23,42,0.08);' : 'color:var(--text-secondary);'}">${esc(lbl)}</button>`;
-        }).join('');
-      } else {
-        const items = [['all', 'All'], ['7d', '7D'], ['14d', '14D'], ['30d', '30D']];
-        document.getElementById('prDatePresets').innerHTML = items.map(([k, l]) => {
-          const on = st.prDatePreset === k;
-          return `<button type="button" onclick="setPrDatePreset('${k}')" class="px-2 py-0.5 rounded-md text-[11px] font-semibold transition"
-            style="${on ? 'background-color:var(--bg-surface);color:var(--text-primary);box-shadow:0 1px 2px rgba(15,23,42,0.08);' : 'color:var(--text-secondary);'}">${l}</button>`;
-        }).join('') + (st.prDatePreset === 'custom' ? `<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold pill-blue">Custom</span>` : '');
+      const host = document.getElementById('prDatePresets');
+      if (host) {
+        if (st.prDateField === 'report_date') {
+          const opts = SNAPS.map((s, i) => ({ s, i })).reverse().map(({ s, i }) => {
+            const isLat = i === SNAPS.length - 1;
+            const cnt = getEligiblePrRows(s).length;
+            return `<option value="${i}" ${i === st.snapIdx ? 'selected' : ''}>${esc(fmtPrettyIso(s.date))} (${esc(s.day_name || '')})${isLat ? ' · Latest' : ''} — ${cnt} PRs</option>`;
+          }).join('');
+          host.innerHTML = `<select id="prDateDropdown" onchange="onPrDateChange(this.value)"
+            class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold font-mono cursor-pointer focus:outline-none"
+            style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">${opts}</select>`;
+        } else {
+          const items = [['all', 'All Activity Dates'], ['7d', 'Last 7 Days'], ['14d', 'Last 14 Days'], ['30d', 'Last 30 Days']];
+          if (st.prDatePreset === 'custom') {
+            const customLbl = (st.prDateFrom && st.prDateTo && st.prDateFrom !== st.prDateTo)
+              ? `Custom: ${fmtPrettyIso(st.prDateFrom)} → ${fmtPrettyIso(st.prDateTo)}`
+              : `Custom: ${fmtPrettyIso(st.prDateFrom || st.prDateTo)}`;
+            items.push(['custom', customLbl]);
+          }
+          host.innerHTML = `<select id="prDateDropdown" onchange="if(this.value!=='custom') setPrDatePreset(this.value)"
+            class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold font-mono cursor-pointer focus:outline-none"
+            style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
+            ${items.map(([k, l]) => `<option value="${k}" ${st.prDatePreset === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}
+          </select>`;
+        }
       }
       updateCalButton('pr');
 
-      // Render top snapshot notice (e.g. if user picked a weekend date)
+      // Render top snapshot notice (e.g. if user picked an untracked calendar date)
       const noticeEl = document.getElementById('prSnapNotice');
       if (noticeEl) {
         if (st.snapNotice) {
@@ -1921,19 +1965,18 @@
         }
       }
 
-      // Render smart hint only when filtering by PR Last Activity / Created Date
+      // Render smart hint when filtering by PR Last Activity
       const hintEl = document.getElementById('prDateSnapHint');
       if (hintEl) {
         if (st.prDateField !== 'report_date' && (st.prDateFrom || st.prDateTo)) {
-          const fld = st.prDateField === 'created' ? 'Created Date' : 'Last Activity';
           const singleIso = (st.prDateFrom && st.prDateTo && st.prDateFrom === st.prDateTo) ? st.prDateFrom : '';
           const matchIdx = singleIso ? SNAPS.findIndex(s => s.date === singleIso) : -1;
           if (matchIdx >= 0 && matchIdx !== st.snapIdx) {
             const mSnap = SNAPS[matchIdx];
             hintEl.classList.remove('hidden');
-            hintEl.innerHTML = `<span>Filtering PRs inside the <strong>${esc(fmtPrettyIso(curSnap().date))}</strong> report by <strong>${fld} = ${esc(fmtPrettyIso(singleIso))}</strong>. Want the full <strong>${esc(fmtPrettyIso(singleIso))}</strong> daily report (${(mSnap.rows || []).length} PRs)?</span>
+            hintEl.innerHTML = `<span>Filtering PRs inside the <strong>${esc(fmtPrettyIso(curSnap().date))}</strong> report by <strong>Last Activity = ${esc(fmtPrettyIso(singleIso))}</strong>. Want the full <strong>${esc(fmtPrettyIso(singleIso))}</strong> daily report (${getEligiblePrRows(mSnap).length} PRs)?</span>
               <div class="flex items-center gap-2 shrink-0">
-                <button type="button" onclick="st.prDateField='report_date'; onPrDateChange(${matchIdx})" class="px-3 py-1 rounded-lg font-semibold text-white transition" style="background-color:var(--accent);">Load Full ${esc(fmtPrettyIso(singleIso).replace(', 2026', ''))} Report →</button>
+                <button type="button" onclick="st.prDateField='report_date'; onPrDateChange(${matchIdx})" class="px-3 py-1 rounded-lg font-semibold text-white transition" style="background-color:var(--accent);">Load Full ${esc(fmtPrettyIso(singleIso))} Report →</button>
                 <button type="button" onclick="clearCalRange('pr')" class="font-semibold hover:underline">Reset Filter</button>
               </div>`;
           } else {
@@ -1941,7 +1984,7 @@
               ? `${fmtPrettyIso(st.prDateFrom)} → ${fmtPrettyIso(st.prDateTo)}`
               : fmtPrettyIso(st.prDateFrom || st.prDateTo);
             hintEl.classList.remove('hidden');
-            hintEl.innerHTML = `<span>Filtering PRs inside the <strong>${esc(fmtPrettyIso(curSnap().date))}</strong> report where <strong>${fld}</strong> is <strong>${esc(rng)}</strong>.</span>
+            hintEl.innerHTML = `<span>Filtering PRs inside the <strong>${esc(fmtPrettyIso(curSnap().date))}</strong> report where <strong>Last Activity</strong> is <strong>${esc(rng)}</strong>.</span>
               <button type="button" onclick="clearCalRange('pr')" class="font-semibold hover:underline shrink-0">Reset Filter</button>`;
           }
         } else {
@@ -1961,7 +2004,7 @@
     }
     function switchPrTab(tab) {
       st.prTab = tab;
-      ['tracker', 'newest', 'diff', 'reviewers', 'chat'].forEach(t => {
+      ['tracker', 'diff', 'reviewers', 'chat'].forEach(t => {
         const el = document.getElementById('prsub-' + t);
         if (el) el.classList.toggle('hidden', t !== tab);
       });
@@ -1969,25 +2012,25 @@
       if (kpiEl) kpiEl.classList.toggle('hidden', tab === 'chat');
     }
     function setPrKpi(k) {
-      if (k === 'newest') { switchPrTab('newest'); renderPrView(); return; }
       if (k === 'changed') { switchPrTab('diff'); renderPrView(); return; }
       switchPrTab('tracker');
       st.prCat = 'all';
       st.prRev = 'all';
-      st.prKpi = st.prKpi === k ? 'all' : k;
+      if (k === 'ci_fail') {
+        st.prKpi = 'all';
+        st.prCi = st.prCi === 'failed' ? 'all' : 'failed';
+      } else {
+        st.prCi = 'all';
+        st.prKpi = st.prKpi === k ? 'all' : k;
+      }
       renderPrView();
-    }
-    function jumpPrAgeBucket(key) {
-      if (key === 'newest') { switchPrTab('newest'); renderPrView(); }
     }
     function setPrAuthor(a) { st.prAuthor = a || 'all'; renderPrTable(); }
     function setPrReviewerFilter(r) { st.prRev = r || 'all'; renderPrTable(); }
     function setPrPersonQuery(q) { st.prPersonQuery = (q || '').trim().toLowerCase(); renderPrTable(); }
-    function setNewestAuthor(a) { st.newestAuthor = a || 'all'; renderNewestTable(); }
-    function setNewestPersonQuery(q) { st.newestPersonQuery = (q || '').trim().toLowerCase(); renderNewestTable(); }
     function setPrRev(r) { switchPrTab('tracker'); st.prRev = st.prRev === r ? 'all' : r; renderPrView(); }
     function resetPrF() {
-      st.prType = 'all'; st.prKpi = 'all'; st.prCat = 'all'; st.prAuthor = 'all'; st.prRev = 'all'; st.prPersonQuery = '';
+      st.prType = 'all'; st.prCi = 'all'; st.prKpi = 'all'; st.prCat = 'all'; st.prAuthor = 'all'; st.prRev = 'all'; st.prPersonQuery = '';
       const ps = document.getElementById('prPersonSearch');
       if (ps) ps.value = '';
       renderPrView();
@@ -2046,53 +2089,99 @@
       if (st.drawerPrNum != null) openPrDrawer(st.drawerPrNum, 'reviews');
     }
 
+    function setDrawerCheckBucket(bkt) {
+      st.drawerCheckBucket = bkt || 'all';
+      renderDrawerChecksList();
+      document.querySelectorAll('[data-ckbkt]').forEach(btn => {
+        const on = btn.getAttribute('data-ckbkt') === st.drawerCheckBucket;
+        btn.classList.toggle('pill-blue', on);
+        btn.classList.toggle('pill-slate', !on);
+      });
+    }
+
+    function setDrawerCheckApp(app) {
+      st.drawerCheckApp = app || 'all';
+      renderDrawerChecksList();
+    }
+
+    function setDrawerCheckQuery(q) {
+      st.drawerCheckQuery = (q || '').trim().toLowerCase();
+      renderDrawerChecksList();
+    }
+
+    function renderDrawerChecksList() {
+      const host = document.getElementById('drawerChecksList');
+      const cntEl = document.getElementById('drawerChecksMatchCount');
+      if (!host || st.drawerPrNum == null) return;
+      const ck = getPrChecks(st.drawerPrNum);
+      const runs = ck.runs || [];
+      const filtered = runs.filter(run => {
+        if (st.drawerCheckBucket !== 'all' && run.bucket !== st.drawerCheckBucket) return false;
+        if (st.drawerCheckApp !== 'all' && (run.app || 'Checks') !== st.drawerCheckApp) return false;
+        if (st.drawerCheckQuery) {
+          const hay = `${run.name || ''} ${run.app || ''} ${run.conclusion || ''} ${run.status || ''}`.toLowerCase();
+          if (!hay.includes(st.drawerCheckQuery)) return false;
+        }
+        return true;
+      });
+      if (cntEl) cntEl.textContent = `Showing ${filtered.length} of ${runs.length} tests`;
+      host.innerHTML = filtered.length ? filtered.map(run => {
+        const pCls = run.bucket === 'failed' ? 'pill-crit' : (run.bucket === 'pending' ? 'pill-med' : (run.bucket === 'passed' ? 'pill-green' : 'pill-slate'));
+        const icon = run.bucket === 'failed' ? '✗' : (run.bucket === 'pending' ? '◷' : (run.bucket === 'passed' ? '✓' : '○'));
+        const iconColor = run.bucket === 'failed' ? '#dc2626' : (run.bucket === 'pending' ? '#d97706' : (run.bucket === 'passed' ? '#059669' : 'var(--text-muted)'));
+        const appTag = run.app ? `<span class="px-1.5 py-0 rounded text-[9px] font-medium pill-slate shrink-0">${esc(run.app)}</span>` : '';
+        const dtTag = run.completed_at ? `<span class="font-mono text-[9.5px] shrink-0" style="color:var(--text-muted);">${esc(fmtPrettyIso(run.completed_at))}</span>` : '';
+        return `<div class="flex items-center justify-between gap-2 text-[11px] py-2 px-2.5 rounded-lg border" style="background-color:var(--bg-canvas); border-color:var(--border);">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="font-bold shrink-0" style="color:${iconColor};">${icon}</span>
+            <span class="truncate font-mono text-[10.5px] font-medium" style="color:var(--text-primary);" title="${esc(run.name)}">${esc(run.name)}</span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            ${appTag}
+            ${dtTag}
+            <span class="px-1.5 py-0 rounded text-[9.5px] font-semibold ${pCls}">${esc(run.conclusion || run.status)}</span>
+            ${run.url ? `<a href="${esc(run.url)}" target="_blank" rel="noopener noreferrer" class="text-[10px] font-semibold hover:underline" style="color:var(--accent);">Logs ↗</a>` : ''}
+          </div>
+        </div>`;
+      }).join('') : '<p class="text-[11px] py-8 text-center" style="color:var(--text-secondary);">No CI tests match these filters.</p>';
+    }
+
     function openPrDrawer(num, tab = 'overview') {
       const sn = curSnap();
       const r = (sn.rows || []).find(x => x.number === num)
         || (NEWEST_PRS.rows || []).find(x => x.number === num)
         || SNAPS.slice().reverse().map(s => (s.rows || []).find(x => x.number === num)).find(Boolean);
       if (!r) return;
-      if (st.drawerPrNum !== num) st.drawerCommentMode = 'all';
+      if (st.drawerPrNum !== num) {
+        st.drawerCommentMode = 'all';
+        st.drawerCheckBucket = 'all';
+        st.drawerCheckApp = 'all';
+        st.drawerCheckQuery = '';
+      }
       st.drawerPrNum = num;
       st.drawerPrTab = tab;
       const d = PR_DETAILS[String(num)] || {};
       const cStats = getPrCommentStats(num);
+      const ck = getPrChecks(num, r);
+      const enhancedStatus = getEnhancedPrStatus(r);
       const meta = CAT[r.category] || { pill: 'pill-slate', short: r.category };
       const own = parseOwner(r.waiting_on);
-      const ping = `Hi ${own.names}, quick follow-up on ${r.pr_id} (${r.title}) — ${r.days_open}d open (${r.days_inactive}d idle). Status: ${r.status} ${r.url}`;
+      const ping = `Hi ${own.names}, quick follow-up on ${r.pr_id} (${r.title}). Status: ${enhancedStatus} ${r.url}`;
 
       const tabs = [
         ['overview', 'Overview'],
+        ['checks', `CI Checks (${ck.total})`],
         ['reviews', `Comments (${cStats.humanTotal})`],
-        ['files', `Commits & Files (${d.total_files || (d.files || []).length})`],
+        ['files', `Files (${d.total_files || (d.files || []).length})`],
         ['history', 'History']
       ];
-      const tabBar = `<div class="inline-flex p-1 rounded-xl gap-1 w-full" style="background-color:var(--bg-subtle); border:1px solid var(--border);">
-        ${tabs.map(([k, lbl]) => `<button type="button" onclick="openPrDrawer(${num}, '${k}')" class="flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition"
+      const tabBar = `<div class="inline-flex p-1 rounded-xl gap-1 w-full overflow-x-auto" style="background-color:var(--bg-subtle); border:1px solid var(--border);">
+        ${tabs.map(([k, lbl]) => `<button type="button" onclick="openPrDrawer(${num}, '${k}')" class="flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition whitespace-nowrap"
           style="${tab === k ? 'background-color:var(--bg-surface);color:var(--text-primary);box-shadow:0 1px 2px rgba(15,23,42,0.08);' : 'color:var(--text-secondary);'}">${esc(lbl)}</button>`).join('')}
       </div>`;
 
       let contentHtml = '';
       if (tab === 'overview') {
-        const stage = prStageIdx(r);
-        const steps = ['Opened', 'Reviewed', 'Updated', '1st LGTM', '2nd LGTM'];
-        const stepper = `<div class="p-3.5 rounded-xl border" style="border-color:var(--border);">
-          <div class="text-[10px] font-semibold uppercase tracking-wider mb-2.5" style="color:var(--text-muted);">PR Lifecycle Progress</div>
-          <div class="grid grid-cols-5 gap-1 items-center text-center">
-            ${steps.map((lbl, idx) => {
-              const done = idx < stage;
-              const curr = idx === stage;
-              const blocked = curr && (r.conflicts === 'Yes' || r.category === 'Changes Requested');
-              const dotBg = done ? '#10b981' : (blocked ? '#e11d48' : (curr ? '#2563eb' : 'var(--bg-subtle)'));
-              const dotTxt = (done || curr) ? '#ffffff' : 'var(--text-muted)';
-              return `<div class="flex flex-col items-center gap-1">
-                <div class="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold" style="background:${dotBg};color:${dotTxt};">${done ? '✓' : idx + 1}</div>
-                <span class="text-[10px] leading-tight" style="color:${curr ? 'var(--text-primary)' : 'var(--text-secondary)'};font-weight:${curr ? '600' : '400'};">${lbl}</span>
-              </div>`;
-            }).join('')}
-          </div>
-        </div>`;
-
         const latestCommentCard = cStats.latest ? `<div class="p-3.5 rounded-xl border space-y-2" style="border-color:var(--border);">
           <div class="flex items-center justify-between gap-2">
             <span class="text-[10px] font-semibold uppercase tracking-wider" style="color:var(--text-muted);">Latest PR Comment</span>
@@ -2104,34 +2193,36 @@
               <span class="font-semibold truncate">${esc(cStats.latest.author)}</span>
               ${cStats.latest.path ? `<span class="px-1.5 py-0 rounded font-mono text-[9.5px] pill-slate truncate max-w-[190px]" title="${esc(cStats.latest.path)}">${esc(cStats.latest.path.split('/').pop())}${cStats.latest.line ? ':L' + cStats.latest.line : ''}</span>` : '<span class="px-1.5 py-0 rounded text-[9.5px] pill-blue">Conversation</span>'}
             </div>
-            <span class="text-[10px] font-mono shrink-0" style="color:var(--text-muted);">${esc(cStats.latest.date)}</span>
+            <span class="text-[10px] font-mono shrink-0" style="color:var(--text-muted);">${esc(fmtPrettyIso(cStats.latest.date))}</span>
           </div>
           <div class="text-[11px] leading-relaxed line-clamp-2" style="color:var(--text-secondary);">${esc((cStats.latest.body || '').replace(/\s+/g, ' '))}</div>
         </div>` : '';
 
-        const ck = d.checks || { passed: 0, failed: 0, pending: 0, runs: [] };
-        const hasChecks = ck.passed + ck.failed + ck.pending > 0;
-        const checksCard = hasChecks ? `<div class="p-3.5 rounded-xl border space-y-2.5" style="border-color:var(--border);">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[10px] font-semibold uppercase tracking-wider" style="color:var(--text-muted);">Live CI Check Runs</span>
-            <div class="flex items-center gap-1.5 text-[10px] font-semibold">
-              <span class="px-2 py-0.5 rounded-full pill-green">${ck.passed} Passed</span>
-              ${ck.failed ? `<span class="px-2 py-0.5 rounded-full pill-crit">${ck.failed} Failed</span>` : ''}
-              ${ck.pending ? `<span class="px-2 py-0.5 rounded-full pill-med">${ck.pending} Pending</span>` : ''}
-            </div>
+        const failedRuns = (ck.runs || []).filter(x => x.bucket === 'failed');
+        const previewRuns = failedRuns.length ? failedRuns : (ck.runs || []).slice(0, 6);
+        const checksCard = ck.total > 0 ? `<div class="p-3.5 rounded-xl border space-y-2.5" style="border-color:var(--border);">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[10px] font-semibold uppercase tracking-wider" style="color:var(--text-muted);">Live CI Check Runs (${ck.total} Tests)</span>
+            <button type="button" onclick="openPrDrawer(${num}, 'checks')" class="text-[11px] font-semibold hover:underline" style="color:var(--accent);">View all ${ck.total} tests →</button>
           </div>
-          <div class="space-y-1 max-h-36 overflow-y-auto scrollbar-thin">
-            ${(ck.runs || []).slice(0, 8).map(run => {
+          <div class="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+            ${ck.failed ? `<button type="button" onclick="st.drawerCheckBucket='failed'; openPrDrawer(${num}, 'checks')" class="px-2 py-0.5 rounded-full pill-crit cursor-pointer">✗ ${ck.failed} Failed</button>` : ''}
+            <button type="button" onclick="st.drawerCheckBucket='passed'; openPrDrawer(${num}, 'checks')" class="px-2 py-0.5 rounded-full pill-green cursor-pointer">✓ ${ck.passed} Passed</button>
+            ${ck.pending ? `<button type="button" onclick="st.drawerCheckBucket='pending'; openPrDrawer(${num}, 'checks')" class="px-2 py-0.5 rounded-full pill-med cursor-pointer">◷ ${ck.pending} Pending</button>` : ''}
+            ${ck.neutral ? `<button type="button" onclick="st.drawerCheckBucket='neutral'; openPrDrawer(${num}, 'checks')" class="px-2 py-0.5 rounded-full pill-slate cursor-pointer">○ ${ck.neutral} Neutral</button>` : ''}
+          </div>
+          ${previewRuns.length ? `<div class="space-y-1 max-h-44 overflow-y-auto scrollbar-thin">
+            ${previewRuns.map(run => {
               const pCls = run.bucket === 'failed' ? 'pill-crit' : (run.bucket === 'pending' ? 'pill-med' : (run.bucket === 'passed' ? 'pill-green' : 'pill-slate'));
-              return `<div class="flex items-center justify-between gap-2 text-[11px] py-1 px-2 rounded-lg" style="background-color:var(--bg-subtle);">
-                <span class="truncate font-mono text-[10px]" style="color:var(--text-primary);">${esc(run.name)}</span>
+              return `<div class="flex items-center justify-between gap-2 text-[11px] py-1.5 px-2 rounded-lg" style="background-color:var(--bg-subtle);">
+                <span class="truncate font-mono text-[10px]" style="color:var(--text-primary);" title="${esc(run.name)}">${esc(run.name)}</span>
                 <div class="flex items-center gap-1.5 shrink-0">
-                  <span class="px-1.5 py-0 rounded text-[9px] font-semibold ${pCls}">${esc(run.conclusion)}</span>
+                  <span class="px-1.5 py-0 rounded text-[9px] font-semibold ${pCls}">${esc(run.conclusion || run.status)}</span>
                   ${run.url ? `<a href="${esc(run.url)}" target="_blank" rel="noopener noreferrer" class="text-[10px] font-semibold hover:underline" style="color:var(--accent);">Logs ↗</a>` : ''}
                 </div>
               </div>`;
             }).join('')}
-          </div>
+          </div>` : ''}
         </div>` : '';
 
         const lbls = (d.labels && d.labels.length ? d.labels : (r.labels || '').split(',').map(x => x.trim()).filter(Boolean));
@@ -2141,20 +2232,25 @@
         </div>` : '';
 
         contentHtml = `
-          ${stepper}
-          <div class="p-4 rounded-xl space-y-1.5" style="background-color:var(--bg-subtle);">
-            <div class="flex items-center justify-between">
-              <span class="text-[10px] font-semibold uppercase tracking-wider" style="color:var(--text-muted);">Action Summary</span>
+          <div class="p-4 rounded-xl space-y-2.5 border" style="background-color:var(--bg-subtle); border-color:var(--border);">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[10px] font-semibold uppercase tracking-wider" style="color:var(--text-muted);">Enhanced PR Status Description</span>
               <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${own.role === 'Author' ? 'pill-med' : 'pill-blue'}">${esc(own.role)}: ${esc(own.names)}</span>
             </div>
-            <div class="text-xs leading-relaxed" style="color:var(--text-primary);">${esc(r.status)}</div>
+            <div class="text-xs leading-relaxed font-medium" style="color:var(--text-primary);">${esc(enhancedStatus)}</div>
+            <div class="flex flex-wrap gap-1.5 pt-1 text-[10px]">
+              <span class="px-2 py-0.5 rounded-full font-semibold ${meta.pill}">${esc(r.category)}</span>
+              <span class="px-2 py-0.5 rounded-full font-semibold ${r.conflicts === 'Yes' ? 'pill-crit' : 'pill-slate'}">Merge: ${esc(r.merge_ci_state || '-')}</span>
+              ${(r.approved_list || []).length ? `<span class="px-2 py-0.5 rounded-full font-semibold pill-green">${r.approved_list.length} LGTM</span>` : ''}
+              ${ck.total > 0 ? `<button type="button" onclick="openPrDrawer(${num}, 'checks')" class="px-2 py-0.5 rounded-full font-semibold ${ck.failed ? 'pill-crit' : 'pill-green'}">CI: ${ck.failed ? `${ck.failed} failed / ` : ''}${ck.passed} passed (${ck.total})</button>` : ''}
+            </div>
           </div>
+          ${checksCard}
           ${latestCommentCard}
           ${bodyCard}
-          ${checksCard}
           <div class="grid grid-cols-2 gap-3">
             <div class="p-3 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Author</div><div class="flex items-center gap-2 mt-1">${avatarHtml(r.author)}<div><div class="font-mono font-semibold">${esc(r.author)}</div><div class="text-[10px]" style="color:var(--text-secondary);">${esc(r.contributor_type)}</div></div></div></div>
-            <div class="p-3 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Timeline</div><div class="font-semibold mt-1 tabular-nums">${r.days_open}d open · ${r.days_inactive}d idle</div><div class="text-[10px]" style="color:var(--text-secondary);">Created ${esc(r.created_on)} · Last ${esc(r.last_action_on)}</div></div>
+            <div class="p-3 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Last Activity</div><div class="font-mono font-semibold mt-1 tabular-nums">${esc(fmtDate(r.last_action_iso, r.last_action_on))}</div><div class="text-[10px]" style="color:var(--text-secondary);">Daily State: ${esc(r.daily_change || 'Tracked')}</div></div>
             <div class="p-3 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Branch</div><div class="font-mono text-[11px] font-semibold mt-1 truncate" title="${esc(d.head_branch || '')}">${esc(d.head_branch || r.author)} → ${esc(r.base_branch || 'develop')}</div><div class="text-[10px]" style="color:var(--text-secondary);">${esc(r.merge_ci_state || '-')}</div></div>
             <div class="p-3 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Code Changes</div><div class="font-mono font-semibold mt-1"><span class="text-emerald-600">+${d.additions ?? 0}</span> / <span class="text-rose-600">-${d.deletions ?? 0}</span></div><div class="text-[10px]" style="color:var(--text-secondary);">${d.total_commits || '-'} commits · ${d.total_files || '-'} files</div></div>
           </div>
@@ -2163,6 +2259,40 @@
             ${(d.assignees || []).length ? `<div><strong style="color:var(--text-secondary);">Assignees:</strong> ${esc(d.assignees.join(', '))}</div>` : ''}
             <div><strong style="color:var(--text-secondary);">Approvals:</strong> ${esc((r.approvals || '-').replace(/@/g, ''))} · <strong style="color:var(--text-secondary);">Pending:</strong> ${esc((r.pending_reviewers || '-').replace(/@/g, ''))}</div>
           </div>`;
+      } else if (tab === 'checks') {
+        const runs = ck.runs || [];
+        const appCounts = {};
+        runs.forEach(run => { const a = run.app || 'Checks'; appCounts[a] = (appCounts[a] || 0) + 1; });
+        const appOpts = Object.entries(appCounts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+        const bktPills = [
+          ['all', `All (${runs.length})`],
+          ['failed', `Failed (${ck.failed})`],
+          ['passed', `Passed (${ck.passed})`],
+          ['pending', `Pending (${ck.pending})`],
+          ['neutral', `Neutral (${ck.neutral})`]
+        ];
+        contentHtml = `
+          <div class="grid grid-cols-4 gap-2 text-center">
+            <div class="p-2.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Failed</div><div class="text-base font-bold tabular-nums text-rose-600">${ck.failed}</div></div>
+            <div class="p-2.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Passed</div><div class="text-base font-bold tabular-nums text-emerald-600">${ck.passed}</div></div>
+            <div class="p-2.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Pending</div><div class="text-base font-bold tabular-nums text-amber-600">${ck.pending}</div></div>
+            <div class="p-2.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Total Tests</div><div class="text-base font-bold tabular-nums" style="color:var(--text-primary);">${ck.total}</div></div>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            ${bktPills.map(([k, lbl]) => `<button type="button" data-ckbkt="${k}" onclick="setDrawerCheckBucket('${k}')" class="px-2.5 py-1 rounded-full text-[10.5px] font-semibold transition ${st.drawerCheckBucket === k ? 'pill-blue' : 'pill-slate'}">${esc(lbl)}</button>`).join('')}
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <input type="text" value="${esc(st.drawerCheckQuery)}" oninput="setDrawerCheckQuery(this.value)" placeholder="Search all ${runs.length} CI tests..."
+              class="flex-1 min-w-[180px] px-3 py-1.5 text-[11px] rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/35"
+              style="background-color:var(--bg-subtle); color:var(--text-primary); border:1px solid var(--border);">
+            ${appOpts.length > 1 ? `<select onchange="setDrawerCheckApp(this.value)" class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer focus:outline-none"
+              style="background-color:var(--bg-subtle); color:var(--text-primary); border:1px solid var(--border);">
+              <option value="all" ${st.drawerCheckApp === 'all' ? 'selected' : ''}>Source: All (${runs.length})</option>
+              ${appOpts.map(([a, c]) => `<option value="${esc(a)}" ${st.drawerCheckApp === a ? 'selected' : ''}>${esc(a)} (${c})</option>`).join('')}
+            </select>` : ''}
+          </div>
+          <div id="drawerChecksMatchCount" class="text-[10.5px] font-semibold" style="color:var(--text-secondary);"></div>
+          <div id="drawerChecksList" class="space-y-1.5"></div>`;
       } else if (tab === 'reviews') {
         const revs = d.reviews || [];
         const inline = cStats.inline;
@@ -2321,8 +2451,8 @@
                     ${h.row.daily_change && h.row.daily_change !== 'Unchanged' ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-blue">${esc(h.row.daily_change)}</span>` : ''}
                   </div>
                 </div>
-                <div class="text-[11px] leading-relaxed" style="color:var(--text-secondary);">${esc(h.row.status)}</div>
-                <div class="text-[10px]" style="color:var(--text-muted);">Last action: ${esc(h.row.last_action_on)} · ${h.row.days_open}d open</div>
+                <div class="text-[11px] leading-relaxed" style="color:var(--text-secondary);">${esc(normalizeTextDates(h.row.status))}</div>
+                <div class="text-[10px] font-mono" style="color:var(--text-muted);">Last action: ${esc(fmtDate(h.row.last_action_iso, h.row.last_action_on))}</div>
               </div>`;
             }).join('')}
           </div>`;
@@ -2336,20 +2466,18 @@
          <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" class="px-4 py-2 rounded-xl text-xs font-semibold text-white hover:opacity-95 transition" style="background-color:var(--accent);">Open PR on GitHub ↗</a>`,
         true
       );
+      if (tab === 'checks') renderDrawerChecksList();
       document.getElementById('drPing').onclick = function() { copyRaw(ping, this, 'Copy Follow-Up Ping'); };
     }
 
     function getActiveStaleRows() {
-      const snRows = curSnap().rows || [];
-      return st.prAgeMode === 'stale14' ? snRows.filter(r => (r.days_open || 0) >= 14) : snRows;
+      return getEligiblePrRows(curSnap());
     }
 
     function filterPrRowsByDate(rows) {
       if (!st.prDateFrom && !st.prDateTo) return rows;
       return rows.filter(r => {
-        const dtIso = st.prDateField === 'created'
-          ? toIsoDate(r.created_iso, r.created_on)
-          : toIsoDate(r.last_action_iso, r.last_action_on);
+        const dtIso = toIsoDate(r.last_action_iso, r.last_action_on);
         if (!dtIso) return false;
         if (st.prDateFrom && dtIso < st.prDateFrom) return false;
         if (st.prDateTo && dtIso > st.prDateTo) return false;
@@ -2357,61 +2485,46 @@
       });
     }
 
-    function getNewestRows() {
-      // Combine live <14d PRs (if viewing latest snapshot) or <14d rows from the selected historical snapshot
-      if (st.snapIdx === SNAPS.length - 1 && (NEWEST_PRS.rows || []).length) {
-        return NEWEST_PRS.rows;
-      }
-      return (curSnap().rows || []).filter(r => (r.days_open || 0) < 14);
-    }
-
     function renderPrView() {
       switchPrTab(st.prTab);
-      const sn = curSnap(), prev = prvSnap(), allSnapRows = sn.rows || [];
+      const sn = curSnap(), prev = prvSnap(), allSnapRows = getEligiblePrRows(sn);
       const prDateActive = Boolean(st.prDateFrom || st.prDateTo);
-      const stale14All = allSnapRows.filter(r => (r.days_open || 0) >= 14);
-      const stale14Rows = filterPrRowsByDate(stale14All);
-      const activeRows = filterPrRowsByDate(getActiveStaleRows());
-      const newestRows = getNewestRows();
-      const res = sn.resolved_since_prev || [];
+      const activeRows = filterPrRowsByDate(allSnapRows);
       const extN = activeRows.filter(r => r.contributor_type === 'External').length;
       const quadN = activeRows.length - extN;
-      const newExtN = newestRows.filter(r => r.contributor_type === 'External').length;
-      const newQuadN = newestRows.length - newExtN;
       const confN = activeRows.filter(r => r.conflicts === 'Yes' || r.category === 'Merge Conflicts').length;
       const revN = activeRows.filter(isWaitRev).length;
       const blkN = activeRows.filter(isBlkAuth).length;
-      const prevStale14 = prev ? (prev.rows || []).filter(r => (r.days_open || 0) >= 14).length : 0;
-      const delta = prev ? stale14All.length - prevStale14 : 0;
-      const trend = SNAPS.map(s => (s.rows || []).length);
+      const ciFailPrs = activeRows.filter(r => getPrChecks(r.number, r).failed > 0).length;
+      const ciFailRuns = activeRows.reduce((acc, r) => acc + (getPrChecks(r.number, r).failed || 0), 0);
+      const ciTotalRuns = activeRows.reduce((acc, r) => acc + (getPrChecks(r.number, r).total || 0), 0);
+      const prevElig = prev ? getEligiblePrRows(prev).length : 0;
+      const delta = prev ? allSnapRows.length - prevElig : 0;
+      const trend = SNAPS.map(s => getEligiblePrRows(s).length);
 
       document.getElementById('prKpis').innerHTML = [
         bentoKpiHtml({
-          label: 'Stale PRs (14d+)', val: stale14Rows.length,
+          label: 'External PRs (5d+)', val: activeRows.length,
           sub: prDateActive
-            ? `Filtered (${stale14Rows.length} of ${stale14All.length}) · ${stale14Rows.filter(r => r.contributor_type === 'External').length} Ext · ${stale14Rows.filter(r => r.contributor_type !== 'External').length} Quad`
-            : `${stale14Rows.filter(r => r.contributor_type === 'External').length} External · ${stale14Rows.filter(r => r.contributor_type !== 'External').length} Quadrant`,
+            ? `Filtered (${activeRows.length} of ${allSnapRows.length}) · ${extN} Ext · ${quadN} Quad`
+            : `${extN} External · ${quadN} Quadrant`,
           delta: prDateActive
             ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-blue">Date Filter</span>'
             : (prev ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${delta > 0 ? 'pill-high' : 'pill-green'}">${delta >= 0 ? '+' + delta : delta}</span>` : ''),
-          spark: trend, color: '#2563eb', active: st.prTab === 'tracker' && st.prKpi === 'all', onclick: "setPrKpi('all')"
+          spark: trend, color: '#2563eb', active: st.prTab === 'tracker' && st.prKpi === 'all' && st.prCi === 'all', onclick: "setPrKpi('all')"
         }),
-        bentoKpiHtml({ label: 'Current PRs (< 14d)', val: newestRows.length, sub: `${newExtN} External · ${newQuadN} Quadrant`, delta: '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-green">Current →</span>', progress: Math.round((newestRows.length / Math.max(1, stale14Rows.length + newestRows.length)) * 100), color: '#10b981', active: st.prTab === 'newest', onclick: "setPrKpi('newest')" }),
         bentoKpiHtml({ label: 'Waiting on Reviewers', val: revN, sub: 'Review, re-review & 2nd LGTM', progress: Math.round((revN / Math.max(1, activeRows.length)) * 100), color: '#4f46e5', active: st.prTab === 'tracker' && st.prKpi === 'reviewer', onclick: "setPrKpi('reviewer')" }),
-        bentoKpiHtml({ label: 'Author Action / Conflicts', val: blkN, sub: `${confN} with merge conflicts`, progress: Math.round((blkN / Math.max(1, activeRows.length)) * 100), color: confN ? '#e11d48' : '#d97706', active: st.prTab === 'tracker' && st.prKpi === 'author', onclick: "setPrKpi('author')" })
+        bentoKpiHtml({ label: 'Author Action / Conflicts', val: blkN, sub: `${confN} with merge conflicts`, progress: Math.round((blkN / Math.max(1, activeRows.length)) * 100), color: confN ? '#e11d48' : '#d97706', active: st.prTab === 'tracker' && st.prKpi === 'author', onclick: "setPrKpi('author')" }),
+        bentoKpiHtml({ label: 'CI Check Failures', val: ciFailPrs, sub: `${ciFailRuns} failed across ${ciTotalRuns} live tests`, delta: ciFailPrs ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-crit">CI Fail</span>' : '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-green">Clear</span>', progress: Math.round((ciFailPrs / Math.max(1, activeRows.length)) * 100), color: ciFailPrs ? '#dc2626' : '#059669', active: st.prTab === 'tracker' && st.prCi === 'failed', onclick: "setPrKpi('ci_fail')" })
       ].join('');
 
-      document.getElementById('prAgeModeSeg').innerHTML = segHtml(
-        [['stale14', `Stale 14d+ (${stale14Rows.length})`], ['all7', `All Tracked (${filterPrRowsByDate(allSnapRows).length})`]],
-        st.prAgeMode, "st.prAgeMode='__K__'; renderPrView()"
-      );
       document.getElementById('prTypeSeg').innerHTML = segHtml(
         [['all', `All (${activeRows.length})`], ['External', `External (${extN})`], ['Quadrant (-quad)', `Quadrant (${quadN})`]],
         st.prType, "st.prType='__K__'; renderPrView()"
       );
-      document.getElementById('newestTypeSeg').innerHTML = segHtml(
-        [['all', `All (${newestRows.length})`], ['External', `External (${newExtN})`], ['Quadrant (-quad)', `Quadrant (${newQuadN})`]],
-        st.newestType, "st.newestType='__K__'; renderPrView()"
+      document.getElementById('prCiSeg').innerHTML = segHtml(
+        [['all', 'CI: All'], ['failed', `Failing CI (${ciFailPrs})`], ['clear', `No Failures (${activeRows.length - ciFailPrs})`]],
+        st.prCi, "st.prCi='__K__'; renderPrView()"
       );
 
       // Populate Author & Reviewer person filter dropdowns dynamically from active PRs
@@ -2438,78 +2551,69 @@
         revSel.innerHTML = `<option value="all">Reviewer: All (${sortedRev.length})</option>`
           + sortedRev.map(([rv, c]) => `<option value="${esc(rv)}" ${st.prRev === rv ? 'selected' : ''}>${esc(rv.replace(/^@/, ''))} (${c})</option>`).join('');
       }
-      const newAuthCounts = {};
-      newestRows.forEach(r => { if (r.author) newAuthCounts[r.author] = (newAuthCounts[r.author] || 0) + 1; });
-      if (st.newestAuthor !== 'all' && !newAuthCounts[st.newestAuthor]) st.newestAuthor = 'all';
-      const newAuthSel = document.getElementById('newestAuthorFilter');
-      if (newAuthSel) {
-        const sortedNewA = Object.entries(newAuthCounts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-        newAuthSel.innerHTML = `<option value="all">Author: All (${sortedNewA.length})</option>`
-          + sortedNewA.map(([a, c]) => `<option value="${esc(a)}" ${st.newestAuthor === a ? 'selected' : ''}>${esc(a)} (${c})</option>`).join('');
-      }
 
       renderPrDatePresets();
       renderPrTable();
-      renderNewestTable();
       renderPrDiff();
       renderPrReviewers();
       renderPrChat();
     }
 
-    function prRowHtml(r, showNewestPill = false) {
+    function prRowHtml(r) {
       const meta = CAT[r.category] || { pill: 'pill-slate', short: r.category };
       const own = parseOwner(r.waiting_on);
       const cStats = getPrCommentStats(r.number);
-      const chg = showNewestPill
-        ? '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold pill-green">CURRENT</span>'
-        : (r.daily_change === 'New' ? '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold pill-purple">NEW</span>'
-          : (r.daily_change === 'Status Updated' ? '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold pill-blue">UPD</span>' : ''));
-      const idleStyle = (r.days_inactive || 0) >= 10 ? 'color:#e11d48;font-weight:600;' : ((r.days_inactive || 0) >= 5 ? 'color:#d97706;' : 'color:var(--text-secondary);');
+      const ck = getPrChecks(r.number, r);
+      const enhancedStatus = getEnhancedPrStatus(r);
+      const chg = r.daily_change === 'New'
+        ? '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold pill-purple">NEW</span>'
+        : (r.daily_change === 'Status Updated' ? '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold pill-blue">UPD</span>' : '');
       const commentBtn = cStats.humanTotal > 0
         ? `<button type="button" onclick="event.stopPropagation(); openPrDrawer(${r.number}, 'reviews')" title="View ${cStats.humanTotal} PR comment${cStats.humanTotal === 1 ? '' : 's'}" class="ml-1.5 px-1.5 py-0 rounded-md text-[10px] font-semibold pill-slate hover:opacity-80">💬 ${cStats.humanTotal}</button>`
         : '';
-      return `<tr onclick="openPrDrawer(${r.number})" class="t-row cursor-pointer align-middle">
-        <td class="py-3.5 px-5 whitespace-nowrap"><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="font-mono font-bold hover:underline" style="color:var(--accent);">${esc(r.pr_id)}</a>${chg}</td>
-        <td class="py-3.5 px-3"><div class="flex items-center gap-2.5">${avatarHtml(r.author)}<div class="min-w-0"><div class="font-medium line-clamp-1" style="color:var(--text-primary);">${esc(r.title)}</div><div class="text-[11px] font-mono flex items-center flex-wrap" style="color:var(--text-secondary);"><span>${esc(r.author)}${r.contributor_type !== 'External' ? ' · <span style="color:#4f46e5;">Quadrant</span>' : ''}</span>${commentBtn}</div></div></div></td>
-        <td class="py-3.5 px-3 whitespace-nowrap tabular-nums"><div class="font-semibold">${r.days_open}d</div><div class="text-[11px]" style="${idleStyle}">${r.days_inactive}d idle</div></td>
-        <td class="py-3.5 px-3 whitespace-nowrap"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${meta.pill}">${esc(meta.short)}</span></td>
-        <td class="py-3.5 px-3 text-[11px]"><div class="flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${own.role === 'Author' ? 'pill-med' : 'pill-blue'}">${esc(own.role)}</span><span class="truncate" style="color:var(--text-primary);">${esc(own.names)}</span></div></td>
+      const lastAct = fmtDate(r.last_action_iso, r.last_action_on);
+      const ciCell = ck.total > 0
+        ? `<button type="button" onclick="event.stopPropagation(); openPrDrawer(${r.number}, 'checks')" title="Inspect all ${ck.total} live CI check runs" class="text-left space-y-1 hover:opacity-85 transition">
+            <div class="flex flex-wrap items-center gap-1 text-[10px] font-semibold tabular-nums">
+              ${ck.failed ? `<span class="px-1.5 py-0 rounded pill-crit">✗ ${ck.failed}</span>` : ''}
+              <span class="px-1.5 py-0 rounded pill-green">✓ ${ck.passed}</span>
+              ${ck.pending ? `<span class="px-1.5 py-0 rounded pill-med">◷ ${ck.pending}</span>` : ''}
+            </div>
+            <div class="text-[10px] font-medium" style="color:var(--accent);">${ck.total} live tests →</div>
+          </button>`
+        : `<span class="text-[11px]" style="color:var(--text-muted);">No checks</span>`;
+      const apprBadge = (r.approved_list || []).length
+        ? `<span class="px-1.5 py-0 rounded text-[9.5px] font-semibold pill-green">${r.approved_list.length} LGTM</span>`
+        : '';
+      const confBadge = (r.conflicts === 'Yes' && r.category !== 'Merge Conflicts')
+        ? '<span class="px-1.5 py-0 rounded text-[9.5px] font-semibold pill-crit">Conflict</span>'
+        : '';
+      return `<tr onclick="openPrDrawer(${r.number})" class="t-row cursor-pointer align-top">
+        <td class="py-3.5 px-5 whitespace-nowrap">
+          <div><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="font-mono font-bold hover:underline" style="color:var(--accent);">${esc(r.pr_id)}</a>${chg}</div>
+          <div class="text-[10px] font-mono mt-1" style="color:var(--text-muted);">${esc(lastAct)}</div>
+        </td>
+        <td class="py-3.5 px-3"><div class="flex items-start gap-2.5">${avatarHtml(r.author)}<div class="min-w-0"><div class="font-medium line-clamp-2 leading-snug" style="color:var(--text-primary);">${esc(r.title)}</div><div class="text-[11px] font-mono flex items-center flex-wrap mt-0.5" style="color:var(--text-secondary);"><span>${esc(r.author)}${r.contributor_type !== 'External' ? ' · <span style="color:#4f46e5;">Quadrant</span>' : ''}</span>${commentBtn}</div></div></div></td>
+        <td class="py-3.5 px-3">
+          <div class="flex flex-wrap items-center gap-1.5 mb-1">
+            <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${meta.pill}">${esc(meta.short)}</span>
+            ${apprBadge}${confBadge}
+          </div>
+          <div class="text-[11px] leading-snug line-clamp-2" style="color:var(--text-secondary);" title="${esc(enhancedStatus)}">${esc(enhancedStatus)}</div>
+        </td>
+        <td class="py-3.5 px-3 whitespace-nowrap">${ciCell}</td>
+        <td class="py-3.5 px-3 text-[11px]"><div class="flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${own.role === 'Author' ? 'pill-med' : 'pill-blue'}">${esc(own.role)}</span><span class="truncate" style="color:var(--text-primary);" title="${esc(own.names)}">${esc(own.names)}</span></div></td>
         <td class="py-3.5 px-4 text-right" style="color:var(--text-muted);">›</td>
       </tr>`;
-    }
-
-    function renderNewestTable() {
-      const base = getNewestRows();
-      const sortEl = document.getElementById('newestSort');
-      const sort = sortEl ? sortEl.value : 'newest_first';
-      let list = base.filter(r => {
-        if (st.newestType !== 'all' && r.contributor_type !== st.newestType) return false;
-        if (st.newestAuthor !== 'all' && r.author !== st.newestAuthor) return false;
-        if (st.newestPersonQuery) {
-          const personHay = [r.author, r.waiting_on, r.approvals, r.changes_requested, r.pending_reviewers].join(' ').toLowerCase();
-          if (!personHay.includes(st.newestPersonQuery)) return false;
-        }
-        if (st.search && ![r.pr_id, r.title, r.author, r.category, r.waiting_on, r.status].join(' ').toLowerCase().includes(st.search)) return false;
-        return true;
-      });
-      list.sort((a, b) => {
-        if (sort === 'oldest_first') return (b.days_open || 0) - (a.days_open || 0);
-        if (sort === 'conflicts_first') return (b.conflicts === 'Yes' ? 1 : 0) - (a.conflicts === 'Yes' ? 1 : 0) || (a.days_open - b.days_open);
-        if (sort === 'number_desc') return (b.number || 0) - (a.number || 0);
-        return (a.days_open || 0) - (b.days_open || 0) || (b.number - a.number);
-      });
-      const cnt = document.getElementById('newestCount');
-      if (cnt) cnt.textContent = `${list.length} of ${base.length}`;
-      const body = document.getElementById('newestTableBody');
-      if (body) {
-        body.innerHTML = list.length ? list.map(r => prRowHtml(r, true)).join('') : '<tr><td colspan="6" class="py-10 text-center text-xs" style="color:var(--text-secondary);">No open PRs under 14 days match.</td></tr>';
-      }
     }
 
     function renderPrTable() {
       const baseRows = getActiveStaleRows(), sort = document.getElementById('prSort').value;
       let list = baseRows.filter(r => {
         if (st.prType !== 'all' && r.contributor_type !== st.prType) return false;
+        const ck = getPrChecks(r.number, r);
+        if (st.prCi === 'failed' && ck.failed <= 0) return false;
+        if (st.prCi === 'clear' && ck.failed > 0) return false;
         if (st.prKpi === 'reviewer' && !isWaitRev(r)) return false;
         if (st.prKpi === 'author' && !isBlkAuth(r)) return false;
         if (st.prAuthor !== 'all' && r.author !== st.prAuthor) return false;
@@ -2522,22 +2626,30 @@
           if (!personHay.includes(st.prPersonQuery)) return false;
         }
         if (st.prDateFrom || st.prDateTo) {
-          const dtIso = st.prDateField === 'created'
-            ? toIsoDate(r.created_iso, r.created_on)
-            : toIsoDate(r.last_action_iso, r.last_action_on);
+          const dtIso = toIsoDate(r.last_action_iso, r.last_action_on);
           if (!dtIso) return false;
           if (st.prDateFrom && dtIso < st.prDateFrom) return false;
           if (st.prDateTo && dtIso > st.prDateTo) return false;
         }
-        if (st.search && ![r.pr_id, r.title, r.author, r.category, r.waiting_on, r.status].join(' ').toLowerCase().includes(st.search)) return false;
+        if (st.search && ![r.pr_id, r.title, r.author, r.category, r.waiting_on, getEnhancedPrStatus(r), ...(ck.failed_names || [])].join(' ').toLowerCase().includes(st.search)) return false;
         return true;
       });
       list.sort((a, b) => {
-        if (sort === 'inactive_desc') return (b.days_inactive || 0) - (a.days_inactive || 0);
-        if (sort === 'updated_first') { const rk = x => x.daily_change === 'New' ? 0 : (x.daily_change === 'Status Updated' ? 1 : 2); return rk(a) - rk(b) || (b.days_open - a.days_open); }
-        if (sort === 'conflicts_first') return (b.conflicts === 'Yes' ? 1 : 0) - (a.conflicts === 'Yes' ? 1 : 0) || (b.days_open - a.days_open);
+        if (sort === 'updated_first') {
+          const rk = x => x.daily_change === 'New' ? 0 : (x.daily_change === 'Status Updated' ? 1 : 2);
+          return rk(a) - rk(b) || (a.number - b.number);
+        }
+        if (sort === 'last_action_desc') {
+          return toIsoDate(b.last_action_iso, b.last_action_on).localeCompare(toIsoDate(a.last_action_iso, a.last_action_on)) || (b.number - a.number);
+        }
+        if (sort === 'number_desc') return b.number - a.number;
         if (sort === 'number_asc') return a.number - b.number;
-        return (b.days_open || 0) - (a.days_open || 0);
+        // Default priority: merge conflicts first, then failing CI count, then PR #
+        const confDiff = (b.conflicts === 'Yes' ? 1 : 0) - (a.conflicts === 'Yes' ? 1 : 0);
+        if (confDiff) return confDiff;
+        const ciDiff = (getPrChecks(b.number, b).failed || 0) - (getPrChecks(a.number, a).failed || 0);
+        if (ciDiff) return ciDiff;
+        return a.number - b.number;
       });
       document.getElementById('prCount').textContent = `${list.length} of ${baseRows.length}`;
       const authSel = document.getElementById('prAuthorFilter');
@@ -2546,13 +2658,14 @@
       if (revSel && revSel.value !== st.prRev) revSel.value = st.prRev;
       const pills = [];
       if (st.prKpi !== 'all') pills.push(st.prKpi === 'reviewer' ? 'Waiting on Reviewers' : 'Author Action / Conflicts');
+      if (st.prCi !== 'all') pills.push(st.prCi === 'failed' ? 'Failing CI' : 'No CI Failures');
       if (st.prAuthor !== 'all') pills.push(`Author: ${st.prAuthor}`);
       if (st.prRev !== 'all') pills.push(`Reviewer: ${st.prRev.replace(/^@/, '')}`);
       if (st.prPersonQuery) pills.push(`Person: "${st.prPersonQuery}"`);
       document.getElementById('prFilterPills').innerHTML = pills.length
         ? pills.map(p => `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-blue">${esc(p)}</span>`).join('') + `<button type="button" onclick="resetPrF()" class="text-[11px] font-semibold text-rose-600 hover:underline pl-1">Clear</button>` : '';
 
-      document.getElementById('prTableBody').innerHTML = list.length ? list.map(r => prRowHtml(r, false)).join('') : `<tr><td colspan="6" class="py-10 text-center text-xs" style="color:var(--text-secondary);">${(st.prDateFrom || st.prDateTo) ? 'No PRs match this date range. <button type="button" onclick="clearCalRange(\'pr\')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All Dates</button>' : 'No PRs match your filters.'}</td></tr>`;
+      document.getElementById('prTableBody').innerHTML = list.length ? list.map(r => prRowHtml(r)).join('') : `<tr><td colspan="6" class="py-10 text-center text-xs" style="color:var(--text-secondary);">${(st.prDateFrom || st.prDateTo) ? 'No PRs (5d+) match this date range. <button type="button" onclick="clearCalRange(\'pr\')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All Dates</button>' : 'No PRs (5d+) match your filters.'}</td></tr>`;
     }
 
     function renderPrDiff() {
@@ -2565,22 +2678,24 @@
 
       const prev = SNAPS[st.prDiffFromIdx] || SNAPS[0];
       const sn = SNAPS[st.prDiffToIdx] || SNAPS[SNAPS.length - 1];
-      const pmap = {}; (prev.rows || []).forEach(r => { pmap[r.number] = r; });
-      const cmap = {}; (sn.rows || []).forEach(r => { cmap[r.number] = r; });
+      const prevRows = getEligiblePrRows(prev);
+      const currRows = getEligiblePrRows(sn);
+      const pmap = {}; prevRows.forEach(r => { pmap[r.number] = r; });
+      const cmap = {}; currRows.forEach(r => { cmap[r.number] = r; });
 
       const items = [];
       // Detect resolved/removed PRs between any two custom dates
-      (prev.rows || []).forEach(pr => {
+      prevRows.forEach(pr => {
         if (!cmap[pr.number]) {
-          items.push({ num: pr.number, pr_id: pr.pr_id, title: pr.title, change: 'Resolved / Left Queue', pS: pr.status, cS: `No longer open in ${sn.date} snapshot (merged, closed, or converted).` });
+          items.push({ num: pr.number, pr_id: pr.pr_id, title: pr.title, change: 'Resolved / Left Queue', pS: normalizeTextDates(pr.status), cS: `No longer open in ${sn.date} snapshot (merged, closed, or converted).` });
         }
       });
-      (sn.rows || []).forEach(r => {
+      currRows.forEach(r => {
         const p = pmap[r.number];
         let ch = 'Unchanged';
         if (!p) ch = 'New';
         else if (p.status !== r.status || p.category !== r.category || p.last_action_on !== r.last_action_on) ch = 'Status Updated';
-        items.push({ num: r.number, pr_id: r.pr_id, title: r.title, change: ch, pS: p ? p.status : `Not in ${prev.date} snapshot`, cS: r.status });
+        items.push({ num: r.number, pr_id: r.pr_id, title: r.title, change: ch, pS: p ? normalizeTextDates(p.status) : `Not in ${prev.date} snapshot`, cS: getEnhancedPrStatus(r) });
       });
 
       const chg = items.filter(x => x.change !== 'Unchanged');
@@ -2656,15 +2771,7 @@
     }
 
     function getQueuePool() {
-      const stale = (curSnap().rows || []).filter(r => (r.days_open || 0) >= 14);
-      const newest = getNewestRows();
-      if (st.queueAge === 'stale14') return stale;
-      if (st.queueAge === 'newest') return newest;
-      // Deduplicate by PR number (combine stale 14d+ and newest <14d)
-      const byNum = {};
-      stale.forEach(r => { byNum[r.number] = r; });
-      newest.forEach(r => { if (!byNum[r.number]) byNum[r.number] = r; });
-      return Object.values(byNum);
+      return getEligiblePrRows(curSnap());
     }
 
     function renderPrReviewers() {
@@ -2684,10 +2791,8 @@
         [['all', 'Both Queues'], ['authors', `Author Actions (${authorPrs.length})`], ['reviewers', `Reviewer Actions (${revs.filter(r => r.pending.length > 0).length})`]],
         st.queueScope, "st.queueScope='__K__'; renderPrReviewers()"
       );
-      document.getElementById('queueAgeSeg').innerHTML = segHtml(
-        [['all', 'All Open'], ['stale14', 'Stale 14d+'], ['newest', 'Current <14d']],
-        st.queueAge, "st.queueAge='__K__'; renderPrReviewers()"
-      );
+      const ageSegEl = document.getElementById('queueAgeSeg');
+      if (ageSegEl) ageSegEl.classList.add('hidden');
 
       document.getElementById('authorQueueSection').classList.toggle('hidden', st.queueScope === 'reviewers');
       document.getElementById('reviewerQueueSection').classList.toggle('hidden', st.queueScope === 'authors');
@@ -2715,10 +2820,9 @@
             ${a.prs.map(p => {
               const rs = extractAuthorReasons(p);
               const cs = getPrCommentStats(p.number);
-              const ageCls = (p.days_open || 0) < 14 ? 'pill-green' : 'pill-slate';
               const cSnip = cs.latest ? `<div class="p-2 rounded-lg text-[10.5px] leading-snug" style="background-color:var(--bg-subtle); color:var(--text-secondary);">
                 <div class="flex items-center justify-between gap-2 mb-0.5">
-                  <span class="font-semibold" style="color:var(--text-primary);">💬 ${esc(cs.latest.author)} <span class="font-normal opacity-75">(${esc(cs.latest.date)})</span></span>
+                  <span class="font-semibold" style="color:var(--text-primary);">💬 ${esc(cs.latest.author)} <span class="font-normal font-mono opacity-75">(${esc(fmtPrettyIso(cs.latest.date))})</span></span>
                   <button type="button" onclick="event.stopPropagation(); openPrDrawer(${p.number}, 'reviews')" class="font-semibold hover:underline shrink-0" style="color:var(--accent);">All ${cs.humanTotal} →</button>
                 </div>
                 <div class="line-clamp-2">${esc((cs.latest.body || '').replace(/\s+/g, ' '))}</div>
@@ -2729,7 +2833,7 @@
                     <span class="font-mono text-xs font-bold shrink-0" style="color:var(--accent);">${esc(p.pr_id)}</span>
                     <span class="text-xs font-medium truncate" style="color:var(--text-primary);">${esc(p.title)}</span>
                   </div>
-                  <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold tabular-nums shrink-0 ${ageCls}">${p.days_open}d</span>
+                  <span class="px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold shrink-0 pill-slate">${esc(fmtDate(p.last_action_iso, p.last_action_on))}</span>
                 </div>
                 <div class="flex flex-wrap gap-1.5">
                   ${rs.tags.map(t => `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${t.cls}">${esc(t.lbl)}</span>`).join('')}
@@ -2765,15 +2869,14 @@
     }
 
     function buildPrChatText(sn, scope) {
-      const rows = (sn.rows || []).filter(r => scope === 'all' || r.contributor_type === scope);
-      const lines = ['Hi Team,', `The Stale external PRs report (${sn.date} — ${rows.length} open):`, ''];
+      const rows = getEligiblePrRows(sn).filter(r => scope === 'all' || r.contributor_type === scope);
+      const lines = ['Hi Team,', `External PRs report (5d+ open · ${fmtPrettyIso(sn.date)} — ${rows.length} open):`, ''];
       rows.forEach(r => lines.push(
         `PR ID : [${r.pr_id}](${r.url})`,
         `Title : ${r.title}`,
         `Author : ${r.author}`,
-        `Created on : ${r.created_on}`,
-        `Last action taken on : ${r.last_action_on}`,
-        `Status : ${r.status}`,
+        `Last action taken on : ${fmtDate(r.last_action_iso, r.last_action_on)}`,
+        `Status : ${getEnhancedPrStatus(r)}`,
         ''
       ));
       return lines.join('\n').trim();
@@ -2783,7 +2886,7 @@
       const sn = curSnap();
       const scopeEl = document.getElementById('prChatScope');
       const scope = scopeEl ? scopeEl.value : 'all';
-      const allRows = sn.rows || [];
+      const allRows = getEligiblePrRows(sn);
       const rows = allRows.filter(r => scope === 'all' || r.contributor_type === scope);
 
       const extN = rows.filter(r => r.contributor_type === 'External').length;
@@ -2794,15 +2897,15 @@
       const confN = rows.filter(r => r.conflicts === 'Yes' || r.category === 'Merge Conflicts').length;
       const resN = (sn.resolved_since_prev || []).length;
       const chgN = rows.filter(r => r.daily_change === 'New' || r.daily_change === 'Status Updated').length + resN;
-      const avgAge = rows.length ? (rows.reduce((acc, r) => acc + (r.days_open || 0), 0) / rows.length).toFixed(1) : '0.0';
+      const ciFailN = rows.filter(r => getPrChecks(r.number, r).failed > 0).length;
 
       const kpiCards = [
-        { label: 'Total Stale PRs', val: rows.length, sub: `${extN} External · ${quadN} Quadrant`, color: '#2563eb' },
+        { label: 'Total PRs (5d+)', val: rows.length, sub: `${extN} External · ${quadN} Quadrant`, color: '#2563eb' },
         { label: 'Awaiting Reviewer', val: waitRevN, sub: 'Review / Re-review queue', color: '#4f46e5' },
         { label: 'Approved (1+ LGTM)', val: apprN, sub: 'Awaiting 2nd review / merge', color: '#059669' },
         { label: 'Awaiting Author', val: waitAuthN, sub: 'Changes or comments open', color: '#d97706' },
-        { label: 'Merge Conflicts', val: confN, sub: 'Needs rebase / conflict fix', color: '#e11d48' },
-        { label: 'Changed vs Prior Day', val: chgN, sub: `${resN} merged/closed · Avg ${avgAge}d open`, color: '#7c3aed' }
+        { label: 'Merge Conflicts', val: confN, sub: `${ciFailN} PRs with CI failures`, color: '#e11d48' },
+        { label: 'Changed vs Prior Day', val: chgN, sub: `${resN} merged/closed`, color: '#7c3aed' }
       ];
       const kpiHost = document.getElementById('chatKpis');
       if (kpiHost) {
@@ -2814,13 +2917,11 @@
           </div>`).join('');
       }
 
-      const pillsHost = document.getElementById('chatDatePills');
-      if (pillsHost) {
-        const recent = SNAPS.map((s, i) => ({ s, i })).slice(-6).reverse();
-        pillsHost.innerHTML = recent.map(({ s, i }) => {
-          const on = i === st.snapIdx;
-          return `<button type="button" onclick="onPrDateChange(${i})" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition"
-            style="${on ? 'background-color:var(--bg-surface);color:var(--text-active);box-shadow:0 1px 2px rgba(15,23,42,0.08);' : 'color:var(--text-secondary);'}">${esc(fmtPrettyIso(s.date).replace(', 2026', ''))}</button>`;
+      const dateSel = document.getElementById('chatDateSelect');
+      if (dateSel) {
+        dateSel.innerHTML = SNAPS.map((s, i) => ({ s, i })).reverse().map(({ s, i }) => {
+          const isLat = i === SNAPS.length - 1;
+          return `<option value="${i}" ${i === st.snapIdx ? 'selected' : ''}>${esc(fmtPrettyIso(s.date))} (${esc(s.day_name || '')})${isLat ? ' · Latest' : ''}</option>`;
         }).join('');
       }
 
@@ -2934,20 +3035,26 @@
       if (st.csDateMode === 'report_date' || st.csDateMode === 'exact_day') {
         const activeDt = getCsActiveReportDate();
         const latDt = getCsLatestDate();
-        const pills = milestones.slice(0, 6);
-        host.innerHTML = pills.map(it => {
-          const on = it.date === activeDt;
-          const lbl = it.date === latDt ? 'Latest' : `${fmtPrettyIso(it.date).replace(', 2026', '')}${it.opened || it.closed ? ` (${it.opened ? '+' + it.opened : ''}${it.opened && it.closed ? '/' : ''}${it.closed ? '-' + it.closed : ''})` : ''}`;
-          return `<button type="button" onclick="setCsReportDate('${it.date}', 'report_date')" class="px-2 py-0.5 rounded-md text-[11px] font-semibold transition"
-            style="${on ? 'background-color:var(--bg-surface);color:var(--text-active);box-shadow:0 1px 2px rgba(15,23,42,0.08);' : 'color:var(--text-secondary);'}">${esc(lbl)}</button>`;
-        }).join('');
+        const hasCur = milestones.some(m => m.date === activeDt);
+        const list = hasCur ? milestones : [{ date: activeDt, tag: `${getCsAlertsAsOf(activeDt).length} open` }, ...milestones];
+        host.innerHTML = `<select id="csDateDropdown" onchange="setCsReportDate(this.value, 'report_date')"
+          class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold font-mono cursor-pointer focus:outline-none"
+          style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
+          ${list.map(it => `<option value="${esc(it.date)}" ${it.date === activeDt ? 'selected' : ''}>${esc(it.date)}${it.date === latDt ? ' · Latest' : ''} (${esc(it.tag)})</option>`).join('')}
+        </select>`;
       } else {
-        const items = [['all', 'All'], ['30d', '30D'], ['90d', '90D'], ['365d', '1Y']];
-        host.innerHTML = items.map(([k, l]) => {
-          const on = st.csDatePreset === k;
-          return `<button type="button" onclick="setCsDatePreset('${k}')" class="px-2 py-0.5 rounded-md text-[11px] font-semibold transition"
-            style="${on ? 'background-color:var(--bg-surface);color:var(--text-primary);box-shadow:0 1px 2px rgba(15,23,42,0.08);' : 'color:var(--text-secondary);'}">${l}</button>`;
-        }).join('') + (st.csDatePreset === 'custom' ? `<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold pill-blue">Custom</span>` : '');
+        const items = [['all', 'All Opened Dates'], ['30d', 'Last 30 Days'], ['90d', 'Last 90 Days'], ['365d', 'Last 1 Year']];
+        if (st.csDatePreset === 'custom') {
+          const cLbl = (st.csDateFrom && st.csDateTo && st.csDateFrom !== st.csDateTo)
+            ? `Custom: ${fmtPrettyIso(st.csDateFrom)} → ${fmtPrettyIso(st.csDateTo)}`
+            : `Custom: ${fmtPrettyIso(st.csDateFrom || st.csDateTo)}`;
+          items.push(['custom', cLbl]);
+        }
+        host.innerHTML = `<select id="csDateDropdown" onchange="if(this.value!=='custom') setCsDatePreset(this.value)"
+          class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold font-mono cursor-pointer focus:outline-none"
+          style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
+          ${items.map(([k, l]) => `<option value="${k}" ${st.csDatePreset === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}
+        </select>`;
       }
       updateCalButton('cs');
 
@@ -3009,8 +3116,8 @@
       const reasonTxt = a.dismissed_reason ? ` · Reason: <strong>${esc(a.dismissed_reason.replace(/_/g, ' '))}</strong>` : '';
       const histNote = a.state && a.state !== 'open'
         ? (st.csState !== 'open'
-          ? `<div class="p-3 rounded-xl border text-[11px]" style="background-color:var(--bg-active); border-color:var(--accent); color:var(--text-active);">Status: <strong>${esc(a.state.toUpperCase())}</strong>${a.closed_on ? ` on <strong>${esc(a.closed_on)}</strong>` : ''}${reasonTxt} (opened ${esc(a.created_on || '-')}, open for ${a.days_open}d).</div>`
-          : `<div class="p-3 rounded-xl border text-[11px]" style="background-color:var(--bg-active); border-color:var(--accent); color:var(--text-active);">Historical alert — open on <strong>${esc(fmtPrettyIso(getCsActiveReportDate()))}</strong>, later <strong>${esc(a.state)}</strong>${a.closed_on ? ` on ${esc(a.closed_on)}` : ''}${reasonTxt}.</div>`)
+          ? `<div class="p-3 rounded-xl border text-[11px]" style="background-color:var(--bg-active); border-color:var(--accent); color:var(--text-active);">Status: <strong>${esc(a.state.toUpperCase())}</strong>${a.closed_iso || a.closed_on ? ` on <strong>${esc(fmtDate(a.closed_iso, a.closed_on))}</strong>` : ''}${reasonTxt} (opened ${esc(fmtDate(a.created_iso, a.created_on))}).</div>`
+          : `<div class="p-3 rounded-xl border text-[11px]" style="background-color:var(--bg-active); border-color:var(--accent); color:var(--text-active);">Historical alert — open on <strong>${esc(fmtPrettyIso(getCsActiveReportDate()))}</strong>, later <strong>${esc(a.state)}</strong>${a.closed_iso || a.closed_on ? ` on ${esc(fmtDate(a.closed_iso, a.closed_on))}` : ''}${reasonTxt}.</div>`)
         : '';
       openDrawer(
         `<div class="flex items-center gap-2"><span class="font-mono font-bold text-sm">CodeQL Alert ${esc(a.alert_id)}</span><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${sm.pill}">${esc(a.severity)}</span></div>
@@ -3022,7 +3129,7 @@
            <div class="p-3.5 rounded-xl border col-span-2" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">File Location</div><div class="font-mono text-[11px] font-semibold mt-0.5 break-all">${esc(a.file)}:${esc(a.line)}</div></div>
            <div class="p-3.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Rule ID</div><div class="font-mono text-[11px] font-semibold mt-0.5">${esc(a.rule_id)}</div></div>
            <div class="p-3.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Area &amp; Branch</div><div class="font-semibold mt-0.5">${esc(a.area)}</div><div class="text-[10px]" style="color:var(--text-secondary);">${esc(a.branches)}</div></div>
-           <div class="p-3.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Opened</div><div class="font-semibold mt-0.5 tabular-nums">${a.days_open}d</div><div class="text-[10px]" style="color:var(--text-secondary);">${esc(a.created_on)}</div></div>
+           <div class="p-3.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Opened Date</div><div class="font-mono font-semibold mt-0.5 tabular-nums">${esc(fmtDate(a.created_iso, a.created_on))}</div></div>
            <div class="p-3.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">CWE</div><div class="mt-1 flex flex-wrap gap-1">${(a.cwes || []).map(c => `<span class="px-2 py-0.5 rounded-full font-mono text-[10px] pill-slate">${esc(c)}</span>`).join('') || '-'}</div></div>
          </div>`,
         `<span class="text-[11px]" style="color:var(--text-secondary);">Scanner: ${esc(a.tool)}</span>
@@ -3186,7 +3293,8 @@
               : `No Code Scanning alerts match this opened range. <button type="button" onclick="clearCalRange('cs')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All Dates</button>`)));
       document.getElementById('csTableBody').innerHTML = list.length ? list.map(a => {
         const sm = SEV[a.severity] || SEV.Medium;
-        const closedShort = a.closed_on ? a.closed_on.replace(', 2026', '') : 'later';
+        const closedShort = fmtDate(a.closed_iso, a.closed_on);
+        const createdStd = fmtDate(a.created_iso, a.created_on);
         let evTag = '';
         if (st.csState === 'fixed') {
           evTag = '<span class="ml-1 px-1.5 py-0 rounded text-[9px] font-bold pill-green">FIXED</span>';
@@ -3197,14 +3305,14 @@
             ? '<span class="ml-1 px-1.5 py-0 rounded text-[9px] font-bold pill-purple">OPENED</span>'
             : (isClosedOnDay(a)
               ? `<span class="ml-1 px-1.5 py-0 rounded text-[9px] font-bold pill-green">${esc(a.state.toUpperCase())}</span>`
-              : ((a.state && a.state !== 'open') ? `<span class="ml-1 px-1.5 py-0 rounded text-[9px] font-semibold pill-green">${esc(a.state)} ${esc(closedShort)}</span>` : ''));
+              : ((a.state && a.state !== 'open') ? `<span class="ml-1 px-1.5 py-0 rounded text-[9px] font-semibold pill-green">${esc(a.state)} ${esc(closedShort !== '-' ? closedShort : 'later')}</span>` : ''));
         }
         const reasonLine = (st.csState === 'dismissed' && a.dismissed_reason)
           ? `<div class="text-[10px] mt-0.5" style="color:var(--text-muted);">Reason: ${esc(a.dismissed_reason.replace(/_/g, ' '))}</div>`
           : '';
         const dateCell = st.csState !== 'open'
-          ? `<div class="font-semibold" style="color:${st.csState === 'fixed' ? '#059669' : 'var(--text-primary)'};">${esc(a.closed_on || '-')}</div><div class="text-[10px]" style="color:var(--text-muted);">Opened ${esc(a.created_on || '-')}</div>`
-          : `${esc(a.created_on || '-')}`;
+          ? `<div class="font-mono font-semibold" style="color:${st.csState === 'fixed' ? '#059669' : 'var(--text-primary)'};">${esc(closedShort)}</div><div class="text-[10px] font-mono" style="color:var(--text-muted);">Opened ${esc(createdStd)}</div>`
+          : `<span class="font-mono">${esc(createdStd)}</span>`;
         return `<tr onclick="openCsDrawer(${a.number})" class="t-row cursor-pointer align-middle">
           <td class="py-3.5 px-5 whitespace-nowrap font-mono font-bold"><a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="hover:underline" style="color:var(--accent);">${esc(a.alert_id)} ↗</a>${evTag}</td>
           <td class="py-3.5 px-3 whitespace-nowrap"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${sm.pill}">${esc(a.severity)}</span></td>
@@ -3318,20 +3426,26 @@
       if (st.vulnDateMode === 'report_date' || st.vulnDateMode === 'exact_day') {
         const activeDt = getVulnActiveReportDate();
         const latDt = getVulnLatestDate();
-        const pills = milestones.slice(0, 6);
-        host.innerHTML = pills.map(it => {
-          const on = it.date === activeDt;
-          const lbl = it.date === latDt ? 'Latest' : `${fmtPrettyIso(it.date).replace(', 2026', '')} (+${it.added})`;
-          return `<button type="button" onclick="setVulnReportDate('${it.date}', 'report_date')" class="px-2 py-0.5 rounded-md text-[11px] font-semibold transition"
-            style="${on ? 'background-color:var(--bg-surface);color:var(--text-active);box-shadow:0 1px 2px rgba(15,23,42,0.08);' : 'color:var(--text-secondary);'}">${esc(lbl)}</button>`;
-        }).join('');
+        const hasCur = milestones.some(m => m.date === activeDt);
+        const list = hasCur ? milestones : [{ date: activeDt, tag: `${getVulnIndexedAsOf(activeDt).length} CVEs` }, ...milestones];
+        host.innerHTML = `<select id="vulnDateDropdown" onchange="setVulnReportDate(this.value, 'report_date')"
+          class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold font-mono cursor-pointer focus:outline-none"
+          style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
+          ${list.map(it => `<option value="${esc(it.date)}" ${it.date === activeDt ? 'selected' : ''}>${esc(it.date)}${it.date === latDt ? ' · Latest' : ''} (${esc(it.tag)})</option>`).join('')}
+        </select>`;
       } else {
-        const items = [['all', 'All'], ['30d', '30D'], ['90d', '90D'], ['365d', '1Y']];
-        host.innerHTML = items.map(([k, l]) => {
-          const on = st.vulnDatePreset === k;
-          return `<button type="button" onclick="setVulnDatePreset('${k}')" class="px-2 py-0.5 rounded-md text-[11px] font-semibold transition"
-            style="${on ? 'background-color:var(--bg-surface);color:var(--text-primary);box-shadow:0 1px 2px rgba(15,23,42,0.08);' : 'color:var(--text-secondary);'}">${l}</button>`;
-        }).join('') + (st.vulnDatePreset === 'custom' ? `<span class="px-2 py-0.5 rounded-md text-[11px] font-semibold pill-blue">Custom</span>` : '');
+        const items = [['all', 'All Published Dates'], ['30d', 'Last 30 Days'], ['90d', 'Last 90 Days'], ['365d', 'Last 1 Year']];
+        if (st.vulnDatePreset === 'custom') {
+          const vLbl = (st.vulnDateFrom && st.vulnDateTo && st.vulnDateFrom !== st.vulnDateTo)
+            ? `Custom: ${fmtPrettyIso(st.vulnDateFrom)} → ${fmtPrettyIso(st.vulnDateTo)}`
+            : `Custom: ${fmtPrettyIso(st.vulnDateFrom || st.vulnDateTo)}`;
+          items.push(['custom', vLbl]);
+        }
+        host.innerHTML = `<select id="vulnDateDropdown" onchange="if(this.value!=='custom') setVulnDatePreset(this.value)"
+          class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold font-mono cursor-pointer focus:outline-none"
+          style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
+          ${items.map(([k, l]) => `<option value="${k}" ${st.vulnDatePreset === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}
+        </select>`;
       }
       updateCalButton('vuln');
 
@@ -3517,7 +3631,7 @@
             <td class="py-3.5 px-3 whitespace-nowrap"><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${sm.pill}">${esc(v.severity)}</span></td>
             <td class="py-3.5 px-3"><div><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold mr-1.5 ${ecoCls}">${esc(v.ecosystem)}</span><span class="font-mono font-semibold">${esc(v.package)}</span></div>${manLine}</td>
             <td class="py-3.5 px-3 whitespace-nowrap font-mono text-[11px]"><span style="color:var(--text-secondary);">${esc(v.installed_version)}</span> <span class="opacity-45">→</span> <span class="font-semibold text-emerald-600">${esc(v.fixed_version)}</span></td>
-            <td class="py-3.5 px-3 whitespace-nowrap text-[11px] tabular-nums" style="color:var(--text-secondary);">${esc(fmtPrettyIso(v.created_iso || v.published_on) || '-')}</td>
+            <td class="py-3.5 px-3 whitespace-nowrap font-mono text-[11px] tabular-nums" style="color:var(--text-secondary);">${esc(fmtDate(v.created_iso || v.published_on))}</td>
             <td class="py-3.5 px-3 text-[11px]" style="color:var(--text-secondary);"><span class="line-clamp-1">${esc(v.summary)}</span></td>
             <td class="py-3.5 px-4 text-right" style="color:var(--text-muted);">›</td>
           </tr>`;
