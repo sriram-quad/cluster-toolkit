@@ -2044,21 +2044,30 @@ def build_markdown_summary(snap: dict) -> str:
     rows = snap.get("rows", [])
     resolved = snap.get("resolved_since_prev", [])
     lines = [
-        f"## Stale External PRs Report — {snap.get('date', '')} ({len(rows)} open)",
+        f"## External PRs Report (5d+ open) — {snap.get('date', '')} ({len(rows)} open)",
         "",
         f"Generated: **{snap.get('generated_at', '')}** | "
         f"Repo: `{snap.get('repo', DEFAULT_REPO)}` | "
         f"Resolved since prior run: **{len(resolved)}**",
         "",
-        "| PR | Change | Author | Created | Last Action | Category | Next Action Owner | Status |",
+        "| PR | Change | Author | Last Action | CI Checks | Category | Next Action Owner | Status |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for r in rows:
         safe_status = r["status"].replace("|", "\\|")
         safe_owner = r["waiting_on"].replace("|", "\\|")
+        last_act = r.get("last_action_iso") or r.get("last_action_on", "-")
+        ci = r.get("ci_summary") or {}
+        if ci.get("total"):
+            ci_cell = (
+                f"{ci.get('failed', 0)} fail / {ci.get('passed', 0)} pass / "
+                f"{ci.get('pending', 0)} queued ({ci['total']})"
+            )
+        else:
+            ci_cell = "-"
         lines.append(
             f"| [{r['pr_id']}]({r['url']}) | {r['daily_change']} | `@{r['author']}` | "
-            f"{r['created_on']} | {r['last_action_on']} | **{r['category']}** | "
+            f"{last_act} | {ci_cell} | **{r['category']}** | "
             f"{safe_owner} | {safe_status} |"
         )
     return "\n".join(lines) + "\n"
