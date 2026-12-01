@@ -9,12 +9,15 @@ using only the Python 3 standard library (zero third-party dependencies).
 1. **Overview** — Cross-report KPIs and single-click navigation across PR triage,
    Code Scanning, and Security Vulnerabilities.
 2. **External PRs (5+ Days Old)** — Tracks open non-draft external PRs that are
-   5 days old or older with enhanced status descriptions, full paginated live CI
-   check runs (GitHub Actions, Google Cloud Build, Google CLA, and commit
-   statuses), standardized `YYYY-MM-DD` date dropdowns, inline Daily Chat Alert,
-   multi-sheet Excel tracker (`.xlsx`), and a 5-tab **Deep PR Inspector**
-   featuring all live CI tests, nested inline code-review comments, conversation
-   comments, Gemini Code Assist suggestions, commits, and changed files.
+   5 days old or older with enhanced status descriptions, **automated Gemini
+   review gap detection & 4-gate diff verification** for author commits pushed
+   after `gemini-code-assist[bot]`'s last review, full paginated live CI check
+   runs (GitHub Actions, Google Cloud Build, Google CLA, and commit statuses),
+   standardized `YYYY-MM-DD` date dropdowns, inline Daily Chat Alert,
+   multi-sheet Excel tracker (`.xlsx`), and a 6-tab **Deep PR Inspector**
+   featuring Auto-Verify, all live CI tests, nested inline code-review comments,
+   conversation comments, Gemini Code Assist suggestions, commits, and changed
+   files.
 3. **Code Scanning Alerts (CodeQL)** — Full historical alert reconstruction
    (open, fixed, and dismissed timestamps) with a visual **Report Date**
    calendar showing the exact alerts open on any chosen day.
@@ -51,6 +54,22 @@ using only the Python 3 standard library (zero third-party dependencies).
 | Local CLI run | `GITHUB_TOKEN` (optional) | Optional | Raises API quota to 5,000 req/hr and enables Code Scanning reads |
 | Google Chat Alert | `GCHAT_WEBHOOK_URL` repo secret | Optional | Auto-posts the 4:10 PM summary into a Google Chat space |
 | Shared Sheet Link | `STALE_PR_SHEET_URL` repo variable | Optional | Adds an `Export Sheet` link button to the dashboard header |
+| Daily GitHub Pages Deploy | `REPORTS_PAGES_REMOTE` repo variable + `REPORTS_PAGES_TOKEN` repo secret | Optional | Auto-publishes the rebuilt `reports_dashboard.html` to a standalone GitHub Pages repo on every daily scheduled or manual run |
+
+## Daily GitHub Actions Triggering
+
+GitHub Actions only runs `on: schedule` (`cron: "40 10 * * *"`, daily 4:10 PM Asia/Kolkata)
+from the repository's **default branch** (`develop`). Once this PR is merged
+into the default branch:
+
+1. The workflow triggers automatically every day at `10:40 UTC` (`4:10 PM Asia/Kolkata`).
+2. It collects open 5d+ external PRs, runs **Gemini Auto-Verification** on any
+   new non-merge author commits unreviewed by `gemini-code-assist[bot]`, fetches
+   all paginated CI checks + CodeQL + SBOM/OSV CVEs, writes the GitHub Step
+   Summary, and uploads the HTML/Excel artifacts.
+3. If `REPORTS_PAGES_REMOTE` and `REPORTS_PAGES_TOKEN` are configured in
+   repository Settings → Secrets and variables → Actions, the workflow also
+   publishes the updated dashboard live to GitHub Pages automatically.
 
 ## Local Usage
 

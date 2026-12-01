@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import build_reports_dashboard as brd  # noqa: E402
+import gemini_auto_verify as gav  # noqa: E402
 import publish_gh_pages as pages  # noqa: E402
 import stale_pr_collector as collector  # noqa: E402
 
@@ -374,7 +375,50 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
         encoding="utf-8",
     )
 
-    out_html = brd.build_reports_dashboard(tmp_path, refresh_live=False)
+    (cache_dir / "gemini_verify.json").write_text(
+        json.dumps(
+            {
+                "6493": {
+                    "gemini_state": "unreviewed_commits",
+                    "rebased_after_gemini": False,
+                    "verdict": "Auto-Verified · Action Required",
+                    "verdict_code": "action_required",
+                    "score": 52,
+                    "summary": "Author pushed 2 new author commits since Gemini review.",
+                    "head_sha": "e6b25c1",
+                    "head_date": "2026-11-26",
+                    "last_gemini_sha": "601d815",
+                    "last_gemini_date": "2026-10-15",
+                    "gemini_reviews_count": 1,
+                    "gemini_inline_count": 2,
+                    "unreviewed_commits_count": 2,
+                    "merge_sync_commits_count": 1,
+                    "unreviewed_commits": [],
+                    "unreviewed_files_count": 2,
+                    "unreviewed_files": [],
+                    "unreviewed_additions": 20,
+                    "unreviewed_deletions": 5,
+                    "diff_source": "2 author commit(s) (1 branch-sync merge excluded)",
+                    "cla_passed": True,
+                    "live_ci": {"total": 1, "passed": 1, "pending": 0, "real_failed": 0, "policy_failed": 0, "has_conflicts": True},
+                    "gates": {
+                        "security": {"status": "pass", "note": "Clean"},
+                        "quality": {"status": "pass", "note": "Clean"},
+                        "feedback": {"status": "pass", "note": "1/1 updated"},
+                        "ci_merge": {"status": "fail", "note": "Merge conflicts"},
+                    },
+                    "findings": [],
+                    "verified_at": "2026-11-26 16:10 UTC+05:30",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    summary_md = tmp_path / "step_summary.md"
+    out_html = brd.build_reports_dashboard(
+        tmp_path, refresh_live=False, github_summary_path=summary_md
+    )
     html = out_html.read_text(encoding="utf-8")
     assert "<!DOCTYPE html>" in html
     assert "no-cache, no-store, must-revalidate" in html
@@ -382,6 +426,8 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert "Report Date (Full Day Snapshot)" in html
     assert "Showing PRs ≥ 5 days old" in html
     assert "Enhanced PR Status Description" in html
+    assert "Gemini / Auto-Verify" in html
+    assert "Dashboard Auto-Verification Report" in html
     assert "PR Checks (Live CI)" in html
     assert "Some checks were not successful" in html
     assert "Age / Idle" not in html
@@ -394,6 +440,10 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert embedded["security"]["code_scanning"]["open_count"] == 1
     assert len(embedded["security"]["code_scanning"]["all_alerts"]) == 2
     assert embedded["prDetails"]["6493"]["review_comments"][0]["path"] == "docs/ofe.md"
+    assert embedded["geminiVerify"]["6493"]["verdict_code"] == "action_required"
+    assert "Gemini Bot Coverage & Dashboard Auto-Verification" in summary_md.read_text(
+        encoding="utf-8"
+    )
 
     xlsx = tmp_path / "stale_pr_master_tracker.xlsx"
     xlsx.write_bytes(b"PK")
@@ -402,3 +452,153 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert staged == ["index.html", ".nojekyll", "stale_pr_master_tracker.xlsx"]
     assert (stage / "index.html").exists()
     assert (stage / ".nojekyll").exists()
+
+
+def test_gemini_auto_verify_detects_unreviewed_and_excludes_merge_noise():
+    tz = ZoneInfo("Asia/Kolkata")
+    pr = {
+        "number": 7001,
+        "user": {"login": "ext-dev"},
+        "head": {"sha": "ccc3333"},
+        "base": {"ref": "develop"},
+        "mergeable": True,
+        "mergeable_state": "clean",
+    }
+    commits = [
+        {
+            "sha": "aaa1111",
+            "parents": [{"sha": "0000000"}],
+            "author": {"login": "ext-dev"},
+            "commit": {
+                "message": "feat(mod): initial implementation",
+                "committer": {"date": "2026-11-10T10:00:00Z"},
+            },
+            "html_url": "https://github.com/org/repo/commit/aaa1111",
+        },
+        {
+            "sha": "bbb2222",
+            "parents": [{"sha": "aaa1111"}, {"sha": "9999999"}],
+            "author": {"login": "ext-dev"},
+            "commit": {
+                "message": "Merge branch 'develop' into feat/mod",
+                "committer": {"date": "2026-11-20T10:00:00Z"},
+            },
+            "html_url": "https://github.com/org/repo/commit/bbb2222",
+        },
+        {
+            "sha": "ccc3333",
+            "parents": [{"sha": "bbb2222"}],
+            "author": {"login": "ext-dev"},
+            "commit": {
+                "message": "fix(mod): tighten variable and address review",
+                "committer": {"date": "2026-11-25T10:00:00Z"},
+            },
+            "html_url": "https://github.com/org/repo/commit/ccc3333",
+        },
+    ]
+    reviews = [
+        {
+            "user": {"login": "gemini-code-assist[bot]"},
+            "submitted_at": "2026-11-10T10:05:00Z",
+            "commit_id": "aaa1111",
+        }
+    ]
+    # Simulate GitHub mutating `commit_id` to HEAD while `original_commit_id` stays immutable.
+    inline = [
+        {
+            "user": {"login": "gemini-code-assist[bot]"},
+            "created_at": "2026-11-10T10:05:00Z",
+            "commit_id": "ccc3333",
+            "original_commit_id": "aaa1111",
+            "path": "modules/example/variables.tf",
+        },
+        {
+            "user": {"login": "gemini-code-assist[bot]"},
+            "created_at": "2026-11-10T10:05:00Z",
+            "commit_id": "ccc3333",
+            "original_commit_id": "aaa1111",
+            "path": "modules/example/README.md",
+        },
+    ]
+    pr_files = [
+        {"filename": "modules/example/variables.tf"},
+        {"filename": "modules/example/README.md"},
+    ]
+    commit_diffs = {
+        "ccc3333": {
+            "files": [
+                {
+                    "filename": "modules/example/variables.tf",
+                    "status": "modified",
+                    "additions": 4,
+                    "deletions": 1,
+                    "patch": '@@ -1,2 +1,5 @@\n+variable "extra_flag" {\n+  type = string\n+}\n',
+                },
+                {
+                    "filename": "unrelated/develop_only_file.sh",
+                    "status": "modified",
+                    "additions": 1,
+                    "deletions": 0,
+                    "patch": "@@ -1,1 +1,2 @@\n+chmod 777 /tmp/foo\n",
+                },
+            ]
+        }
+    }
+    checks = {
+        "total": 2,
+        "passed": 1,
+        "failed": 1,
+        "pending": 0,
+        "failed_names": ["multi-approvers / multi-approvers"],
+        "runs": [
+            {"name": "cla/google", "bucket": "passed"},
+            {"name": "multi-approvers / multi-approvers", "bucket": "failed"},
+        ],
+    }
+
+    res = gav.evaluate_pr_verification(
+        repo="GoogleCloudPlatform/cluster-toolkit",
+        pr=pr,
+        commits_raw=commits,
+        reviews_raw=reviews,
+        inline_raw=inline,
+        pr_files_raw=pr_files,
+        checks=checks,
+        tz=tz,
+        fetch_commit_fn=lambda sha: commit_diffs.get(sha, {}),
+    )
+    assert res["gemini_state"] == "unreviewed_commits"
+    assert res["unreviewed_commits_count"] == 1
+    assert res["merge_sync_commits_count"] == 1
+    assert res["unreviewed_files_count"] == 1
+    assert res["gates"]["security"]["status"] == "pass"
+    assert res["gates"]["quality"]["status"] == "warn"
+    assert res["gates"]["ci_merge"]["status"] == "warn"
+    assert res["gates"]["feedback"]["gemini_addressed"] == [
+        "modules/example/variables.tf"
+    ]
+    assert res["gates"]["feedback"]["gemini_untouched"] == ["modules/example/README.md"]
+    assert res["verdict_code"] == "needs_attention"
+
+    # Up-to-date case when Gemini reviewed HEAD commit directly
+    reviews_uptodate = [
+        {
+            "user": {"login": "gemini-code-assist[bot]"},
+            "submitted_at": "2026-11-25T10:10:00Z",
+            "commit_id": "ccc3333",
+        }
+    ]
+    res_ok = gav.evaluate_pr_verification(
+        repo="GoogleCloudPlatform/cluster-toolkit",
+        pr=pr,
+        commits_raw=commits,
+        reviews_raw=reviews_uptodate,
+        inline_raw=inline,
+        pr_files_raw=pr_files,
+        checks={"total": 1, "passed": 1, "failed": 0, "pending": 0, "failed_names": [], "runs": []},
+        tz=tz,
+    )
+    assert res_ok["gemini_state"] == "up_to_date"
+    assert res_ok["verdict_code"] == "gemini_ok"
+    assert res_ok["score"] == 100
+    assert res_ok["unreviewed_commits_count"] == 0

@@ -23,6 +23,7 @@ Stages `reports_dashboard.html` as `index.html` alongside `.nojekyll` and
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 from pathlib import Path
@@ -97,7 +98,25 @@ def publish_reports_site(
         git("config", "user.email", git_email)
         git("add", "-A")
         git("commit", "-m", f"chore(pages): update Cluster Toolkit Reports ({latest_date})")
-        git("push", "--force", remote_url, f"HEAD:refs/heads/{branch}")
+        push_token = (
+            os.environ.get("REPORTS_PAGES_TOKEN")
+            or os.environ.get("GH_PAGES_TOKEN")
+            or ""
+        ).strip()
+        if push_token and remote_url.startswith("https://"):
+            b64_auth = base64.b64encode(
+                f"x-access-token:{push_token}".encode("utf-8")
+            ).decode("ascii")
+            git(
+                "-c",
+                f"http.extraHeader=AUTHORIZATION: basic {b64_auth}",
+                "push",
+                "--force",
+                remote_url,
+                f"HEAD:refs/heads/{branch}",
+            )
+        else:
+            git("push", "--force", remote_url, f"HEAD:refs/heads/{branch}")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

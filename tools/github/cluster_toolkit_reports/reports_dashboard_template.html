@@ -325,21 +325,24 @@
         <!-- Snapshot Notice Banner (shown when picking a weekend/untracked calendar date) -->
         <div id="prSnapNotice" class="hidden px-4 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs"
           style="background-color: var(--bg-active); border-color: var(--accent); color: var(--text-active);"></div>
-        <!-- Row 1: 4 Bento KPIs -->
-        <div id="prKpis" class="grid grid-cols-2 lg:grid-cols-4 gap-5"></div>
+        <!-- Row 1: 5 Bento KPIs -->
+        <div id="prKpis" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4"></div>
 
         <!-- Sub-View: PR Tracker -->
         <div id="prsub-tracker" class="space-y-5">
-          <!-- Sticky-Header Triage Table with Avatars, Enhanced Status & Live CI Checks -->
+          <!-- Sticky-Header Triage Table with Avatars, Enhanced Status, Gemini Auto-Verify & Live CI Checks -->
           <div class="bento-card overflow-hidden">
             <div class="px-5 py-3.5 border-b flex flex-col gap-3" style="border-color: var(--border);">
               <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div class="flex flex-wrap items-center gap-2">
                   <div id="prTypeSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
                   <div id="prCiSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
+                  <div id="prGemSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
                   <div id="prFilterPills" class="flex flex-wrap items-center gap-1.5"></div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
+                  <button type="button" id="toggleAllVerifyBtn" onclick="toggleAllVerifications()"
+                    class="px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition hover:opacity-90 pill-purple">Show All Verifications ▾</button>
                   <button type="button" id="toggleAllChecksBtn" onclick="toggleAllPrChecks()"
                     class="px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition hover:opacity-90"
                     style="background-color: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border);">Show All Checks ▾</button>
@@ -347,6 +350,7 @@
                     class="px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer focus:outline-none"
                     style="background-color: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border);">
                     <option value="priority">Sort: Priority (Conflicts / Failed CI)</option>
+                    <option value="verify_score_asc">Sort: Auto-Verify Readiness (Lowest First)</option>
                     <option value="updated_first">Sort: Changed Today</option>
                     <option value="last_action_desc">Sort: Last Activity (Newest)</option>
                     <option value="number_asc">Sort: PR # (Ascending)</option>
@@ -409,8 +413,9 @@
                   <tr class="text-[11px] font-semibold border-b" style="background-color: var(--bg-subtle); color: var(--text-secondary); border-color: var(--border);">
                     <th class="py-3 px-5 w-28">PR</th>
                     <th class="py-3 px-3 min-w-[230px]">Title &amp; Author</th>
-                    <th class="py-3 px-3 min-w-[280px]">Status &amp; Description</th>
-                    <th class="py-3 px-3 min-w-[230px]">PR Checks (Live CI)</th>
+                    <th class="py-3 px-3 min-w-[250px]">Status &amp; Description</th>
+                    <th class="py-3 px-3 min-w-[225px]">Gemini / Auto-Verify</th>
+                    <th class="py-3 px-3 min-w-[215px]">PR Checks (Live CI)</th>
                     <th class="py-3 px-3 w-48">Next Owner</th>
                     <th class="py-3 px-4 w-8 text-right"></th>
                   </tr>
@@ -737,6 +742,259 @@
     const SEC = DATA.security || {};
     const CS = SEC.code_scanning || { alerts: [] };
     const VULN = SEC.vulnerabilities || { alerts: [], repo_advisories: [] };
+    const GEMINI_VERIFY = DATA.geminiVerify || {};
+
+    function getPrVerify(num) {
+      return GEMINI_VERIFY[String(num)] || null;
+    }
+
+    function isGemUnreviewed(r) {
+      const v = getPrVerify(r.number);
+      return Boolean(v && v.gemini_state !== 'up_to_date');
+    }
+
+    function verifyBadgeMeta(v) {
+      if (!v) return { pill: 'pill-slate', icon: '•', short: 'Not Scanned', title: 'No verification data', color: '#64748b', bg: '#64748b' };
+      if (v.verdict_code === 'gemini_ok') {
+        return { pill: 'pill-green', icon: '✦', short: 'Gemini Up-to-Date', title: 'Gemini Code Assist reviewed HEAD', color: '#059669', bg: '#059669' };
+      }
+      if (v.verdict_code === 'clean') {
+        return { pill: 'pill-green', icon: '⚡', short: 'Auto-Verified · Clean', title: 'Dashboard Auto-Verified: Clean', color: '#059669', bg: '#059669' };
+      }
+      if (v.verdict_code === 'needs_attention') {
+        return { pill: 'pill-med', icon: '⚡', short: 'Needs Attention', title: 'Dashboard Auto-Verified: Needs Attention', color: '#d97706', bg: '#d97706' };
+      }
+      return { pill: 'pill-crit', icon: '⚡', short: 'Action Required', title: 'Dashboard Auto-Verified: Action Required', color: '#dc2626', bg: '#dc2626' };
+    }
+
+    function gateBadgeHtml(status) {
+      if (status === 'pass') return '<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold pill-green">✓ PASS</span>';
+      if (status === 'warn') return '<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold pill-med">! WARN</span>';
+      return '<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold pill-crit">✗ FAIL</span>';
+    }
+
+    function scoreTone(score) {
+      if (score >= 85) return { pill: 'pill-green', bar: '#059669' };
+      if (score >= 65) return { pill: 'pill-med', bar: '#d97706' };
+      return { pill: 'pill-crit', bar: '#dc2626' };
+    }
+
+    function buildVerifyCopyText(r, v) {
+      if (!v) return `${r.pr_id}: No auto-verification data.`;
+      const g = v.gates || {};
+      const lines = [
+        `Dashboard Auto-Verification Report — ${r.pr_id} (${r.title})`,
+        `URL: ${r.url}`,
+        `Verdict: ${v.verdict} (Readiness Score: ${v.score}/100)`,
+        `Gemini Coverage: ${v.gemini_state === 'up_to_date' ? `Up-to-date on HEAD ${v.head_sha} (${v.last_gemini_date})` : `${v.unreviewed_commits_count} new author commit(s)${v.merge_sync_commits_count ? ` (+${v.merge_sync_commits_count} branch-sync merges excluded)` : ''} since Gemini review ${v.last_gemini_sha || 'none'} (${v.last_gemini_date || 'never'}) -> HEAD ${v.head_sha} (${v.head_date})`}`,
+        `Diff Scope: ${v.unreviewed_files_count} PR file(s) (+${v.unreviewed_additions}/-${v.unreviewed_deletions})`,
+        `Gates: Security=${(g.security?.status || '-').toUpperCase()} | Quality=${(g.quality?.status || '-').toUpperCase()} | Feedback=${(g.feedback?.status || '-').toUpperCase()} (${g.feedback?.note || '-'}) | CI/Merge=${(g.ci_merge?.status || '-').toUpperCase()} (${g.ci_merge?.note || '-'})`,
+      ];
+      if ((v.findings || []).length) {
+        lines.push('Findings:');
+        v.findings.forEach(f => {
+          lines.push(`- [${f.severity}] ${f.category} (${f.file}${f.line ? ':' + f.line : ''}): ${f.title}`);
+        });
+      } else {
+        lines.push('Findings: None detected.');
+      }
+      return lines.join('\n');
+    }
+
+    function copyVerifyReport(num, btn) {
+      const sn = curSnap();
+      const r = (sn.rows || []).find(x => x.number === num) || { number: num, pr_id: '#' + num, title: '', url: '' };
+      const v = getPrVerify(num);
+      copyRaw(buildVerifyCopyText(r, v), btn, 'Copy Report');
+    }
+
+    function toggleInlineVerify(num) {
+      const k = String(num);
+      if (st.expandedVerify[k]) delete st.expandedVerify[k];
+      else st.expandedVerify[k] = true;
+      renderPrTable();
+    }
+
+    function toggleAllVerifications() {
+      const visible = getFilteredPrRows();
+      const targets = visible.filter(r => getPrVerify(r.number));
+      const anyClosed = targets.some(r => !st.expandedVerify[String(r.number)]);
+      if (anyClosed) {
+        targets.forEach(r => { st.expandedVerify[String(r.number)] = true; });
+      } else {
+        st.expandedVerify = {};
+      }
+      renderPrTable();
+    }
+
+    function verifyFindingsListHtml(v, compact = false) {
+      const fList = v.findings || [];
+      if (!fList.length) {
+        return `<div class="p-3.5 rounded-xl border flex items-center gap-2.5 text-xs" style="background-color:var(--bg-surface); border-color:var(--border);">
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold pill-green shrink-0">✓ CLEAN</span>
+          <span style="color:var(--text-secondary);">${v.gemini_state === 'up_to_date' ? 'Gemini Code Assist already reviewed the latest HEAD commit. No new unreviewed diff issues.' : 'No security, Terraform quality, or missing feedback issues flagged in the new author commits.'}</span>
+        </div>`;
+      }
+      return `<div class="space-y-2">${fList.map(f => {
+        const sPill = f.severity === 'High' ? 'pill-crit' : (f.severity === 'Medium' ? 'pill-med' : 'pill-slate');
+        return `<div class="p-3 rounded-xl border space-y-1.5" style="background-color:var(--bg-surface); border-color:var(--border);">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded-full text-[9.5px] font-bold ${sPill}">${esc(f.severity)}</span>
+              <span class="px-2 py-0.5 rounded-full text-[9.5px] font-semibold pill-purple">${esc(f.category)}</span>
+            </div>
+            <span class="font-mono text-[10px] truncate max-w-[260px]" style="color:var(--text-muted);" title="${esc(f.file)}">${esc(f.file)}${f.line ? ':L' + f.line : ''}</span>
+          </div>
+          <div class="text-xs font-semibold leading-snug" style="color:var(--text-primary);">${esc(f.title)}</div>
+          ${f.snippet ? `<div class="font-mono text-[10.5px] px-2.5 py-1 rounded-lg truncate" style="background-color:var(--bg-subtle); color:var(--text-secondary);" title="${esc(f.snippet)}">${esc(f.snippet)}</div>` : ''}
+          ${(!compact && f.recommendation) ? `<div class="text-[11px]" style="color:var(--text-secondary);"><strong style="color:var(--text-primary);">Action:</strong> ${esc(f.recommendation)}</div>` : ''}
+        </div>`;
+      }).join('')}</div>`;
+    }
+
+    function verifyFeedbackFilesHtml(v) {
+      const fb = (v.gates && v.gates.feedback) || {};
+      const gAdd = fb.gemini_addressed || [];
+      const gUnt = fb.gemini_untouched || [];
+      if (!gAdd.length && !gUnt.length) return '';
+      return `<div class="p-3 rounded-xl border space-y-2" style="background-color:var(--bg-surface); border-color:var(--border);">
+        <div class="text-[10px] font-semibold uppercase tracking-wider" style="color:var(--text-muted);">Prior Gemini Inline Comment File Coverage</div>
+        <div class="flex flex-wrap gap-1.5">
+          ${gAdd.map(p => `<span class="px-2 py-0.5 rounded-md font-mono text-[10px] font-semibold pill-green" title="Updated in new commits: ${esc(p)}">✓ ${esc(p.split('/').pop())}</span>`).join('')}
+          ${gUnt.map(p => `<span class="px-2 py-0.5 rounded-md font-mono text-[10px] font-semibold pill-med" title="Previously flagged by Gemini, not touched in new commits: ${esc(p)}">! ${esc(p.split('/').pop())}</span>`).join('')}
+        </div>
+      </div>`;
+    }
+
+    function verifyPanelBodyHtml(r, v, inDrawer = false) {
+      const g = v.gates || {};
+      const isUnrev = v.gemini_state !== 'up_to_date';
+      const commits = v.unreviewed_commits || [];
+      const uFiles = v.unreviewed_files || [];
+
+      const gapStrip = isUnrev
+        ? `<div class="flex flex-wrap items-center gap-2 text-[11px]">
+            <span class="px-2 py-0.5 rounded-lg font-mono font-semibold pill-slate">Last Gemini: ${esc(v.last_gemini_sha || 'None')} (${esc(v.last_gemini_date || 'Never')})</span>
+            <span style="color:var(--text-muted);">→</span>
+            <span class="px-2 py-0.5 rounded-lg font-semibold pill-purple">${v.unreviewed_commits_count} new author commit${v.unreviewed_commits_count === 1 ? '' : 's'}${v.merge_sync_commits_count ? ` (+${v.merge_sync_commits_count} merge sync excluded)` : ''}</span>
+            <span style="color:var(--text-muted);">→</span>
+            <span class="px-2 py-0.5 rounded-lg font-mono font-semibold pill-blue">HEAD: ${esc(v.head_sha)} (${esc(v.head_date || '-')})</span>
+            ${v.rebased_after_gemini ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-med">Rebased / Force-Pushed</span>' : ''}
+          </div>`
+        : `<div class="flex flex-wrap items-center gap-2 text-[11px]">
+            <span class="px-2.5 py-0.5 rounded-lg font-semibold pill-green">✦ Gemini Reviewed HEAD ${esc(v.head_sha)} on ${esc(v.last_gemini_date || '-')}</span>
+            <span class="text-[11px]" style="color:var(--text-secondary);">${v.gemini_reviews_count} review(s) · ${v.gemini_inline_count} inline comment(s) · 0 newer author commits</span>
+          </div>`;
+
+      const gateCards = [
+        { k: 'Security & Secrets', obj: g.security || { status: 'pass', note: '-' } },
+        { k: 'Terraform / Code Quality', obj: g.quality || { status: 'pass', note: '-' } },
+        { k: 'Prior Review Feedback', obj: g.feedback || { status: 'pass', note: '-' } },
+        { k: 'Live CI & Merge Gate', obj: g.ci_merge || { status: 'pass', note: '-' } },
+      ];
+
+      const gridCls = inDrawer ? 'grid grid-cols-1 sm:grid-cols-2 gap-2.5' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3';
+      const detailGridCls = inDrawer ? 'space-y-3.5' : 'grid grid-cols-1 lg:grid-cols-12 gap-4';
+
+      return `
+        <div class="p-4 space-y-4">
+          <div class="space-y-2">
+            ${gapStrip}
+            <p class="text-xs leading-relaxed" style="color:var(--text-secondary);">${esc(v.summary)}</p>
+          </div>
+          <div class="${gridCls}">
+            ${gateCards.map(gc => `
+              <div class="p-3 rounded-xl border space-y-1.5" style="background-color:var(--bg-surface); border-color:var(--border);">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[10.5px] font-semibold" style="color:var(--text-secondary);">${esc(gc.k)}</span>
+                  ${gateBadgeHtml(gc.obj.status)}
+                </div>
+                <div class="text-[11px] font-medium leading-snug" style="color:var(--text-primary);">${esc(gc.obj.note)}</div>
+              </div>`).join('')}
+          </div>
+          <div class="${detailGridCls}">
+            <div class="${inDrawer ? '' : 'lg:col-span-7'} space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-semibold uppercase tracking-wider" style="color:var(--text-muted);">Automated Verification Findings (${(v.findings || []).length})</span>
+                <span class="font-mono text-[10px]" style="color:var(--text-muted);">Scanned: ${esc(v.diff_source || 'HEAD')} · ${v.unreviewed_files_count} PR file(s) (<span class="text-emerald-600">+${v.unreviewed_additions}</span>/<span class="text-rose-600">-${v.unreviewed_deletions}</span>)</span>
+              </div>
+              ${verifyFindingsListHtml(v, false)}
+              ${verifyFeedbackFilesHtml(v)}
+            </div>
+            <div class="${inDrawer ? '' : 'lg:col-span-5'} space-y-3">
+              ${commits.length ? `
+                <div class="space-y-1.5">
+                  <div class="text-[10px] font-semibold uppercase tracking-wider" style="color:var(--text-muted);">Commits After Last Gemini Review (${commits.length})</div>
+                  <div class="rounded-xl border divide-y max-h-52 overflow-y-auto scrollbar-thin" style="background-color:var(--bg-surface); border-color:var(--border);">
+                    ${commits.map(c => `
+                      <div class="px-3 py-2 flex items-start justify-between gap-2 text-[11px]">
+                        <div class="min-w-0">
+                          <div class="font-medium truncate" style="color:${c.is_merge ? 'var(--text-muted)' : 'var(--text-primary)'};" title="${esc(c.message)}">${esc(c.message)}</div>
+                          <div class="text-[10px] mt-0.5 flex items-center gap-1.5" style="color:var(--text-secondary);">
+                            <span class="font-mono">${esc(c.author)}</span> · <span class="font-mono">${esc(c.date)}</span>
+                            ${c.is_merge ? '<span class="px-1.5 py-0 rounded text-[9px] pill-slate">merge sync · excluded</span>' : ''}
+                          </div>
+                        </div>
+                        <a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded pill-blue shrink-0">${esc(c.sha)} ↗</a>
+                      </div>`).join('')}
+                  </div>
+                </div>` : ''}
+              ${uFiles.length ? `
+                <div class="space-y-1.5">
+                  <div class="text-[10px] font-semibold uppercase tracking-wider" style="color:var(--text-muted);">PR Files Verified in New Commits (${uFiles.length}${v.unreviewed_files_count > uFiles.length ? ` of ${v.unreviewed_files_count}` : ''})</div>
+                  <div class="rounded-xl border divide-y max-h-44 overflow-y-auto scrollbar-thin" style="background-color:var(--bg-surface); border-color:var(--border);">
+                    ${uFiles.map(f => `
+                      <div class="px-3 py-1.5 flex items-center justify-between gap-2 text-[10.5px]">
+                        <a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="font-mono truncate hover:underline" style="color:var(--text-primary);" title="${esc(f.filename)}">${esc(f.filename)}</a>
+                        <span class="font-mono text-[10px] font-semibold shrink-0"><span class="text-emerald-600">+${f.additions}</span> <span class="text-rose-600">-${f.deletions}</span></span>
+                      </div>`).join('')}
+                  </div>
+                </div>` : ''}
+            </div>
+          </div>
+          <div class="pt-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-[10.5px]" style="border-color:var(--border); color:var(--text-muted);">
+            <span>Read-only automated diff + CI verification (zero upstream GitHub writes) · Verified ${esc(v.verified_at || '-')}</span>
+          </div>
+        </div>`;
+    }
+
+    function inlineVerifyRowHtml(r, v) {
+      const vm = verifyBadgeMeta(v);
+      const stn = scoreTone(v.score);
+      return `<tr style="background-color:var(--bg-canvas);">
+        <td colspan="7" class="px-5 py-3.5">
+          <div class="rounded-xl border overflow-hidden shadow-sm" style="background-color:var(--bg-canvas); border-color:var(--border-strong);">
+            <div class="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-3" style="background-color:var(--bg-subtle); border-color:var(--border);">
+              <div class="flex items-center gap-3 min-w-0">
+                <span class="w-8 h-8 rounded-xl inline-flex items-center justify-center text-sm font-bold text-white shrink-0" style="background-color:${vm.bg};">${vm.icon}</span>
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-xs font-bold" style="color:var(--text-primary);">Dashboard Auto-Verification Report</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${vm.pill}">${esc(v.verdict)}</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${stn.pill}">Readiness ${v.score}/100</span>
+                  </div>
+                  <div class="text-[11px] mt-0.5" style="color:var(--text-secondary);"><span class="font-mono font-semibold">${esc(r.pr_id)}</span> · ${esc(r.title)}</div>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <button type="button" onclick="event.stopPropagation(); copyVerifyReport(${r.number}, this)"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition"
+                  style="background-color:var(--bg-surface); color:var(--text-primary); border:1px solid var(--border);">Copy Report</button>
+                <button type="button" onclick="event.stopPropagation(); copyRaw('/gemini review', this, 'Copy /gemini review')"
+                  title="Copies '/gemini review' to clipboard for optional manual posting on GitHub"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition pill-purple">Copy /gemini review</button>
+                <button type="button" onclick="event.stopPropagation(); openPrDrawer(${r.number}, 'verify')"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-semibold hover:underline" style="color:var(--accent);">Drawer ↗</button>
+                <button type="button" onclick="event.stopPropagation(); toggleInlineVerify(${r.number})"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition"
+                  style="background-color:var(--bg-surface); color:var(--text-primary); border:1px solid var(--border);">Hide ▴</button>
+              </div>
+            </div>
+            ${verifyPanelBodyHtml(r, v, false)}
+          </div>
+        </td>
+      </tr>`;
+    }
 
     const MIN_PR_AGE_DAYS = 5;
     const st = {
@@ -747,6 +1005,7 @@
       prTab: 'tracker',
       prType: 'all',
       prCi: 'all',
+      prGem: 'all',
       prKpi: 'all',
       prCat: 'all',
       prAuthor: 'all',
@@ -767,6 +1026,7 @@
       drawerCheckApp: 'all',
       drawerCheckQuery: '',
       expandedChecks: {},
+      expandedVerify: {},
       csState: 'open',
       csSev: 'all',
       csRule: 'all',
@@ -1621,6 +1881,14 @@
           base += ` CI checks: all ${ck.passed} checks passed (${ck.total} total).`;
         }
       }
+      const gv = getPrVerify(r.number);
+      if (gv && !/gemini auto-verify:/i.test(base)) {
+        if (gv.gemini_state !== 'up_to_date') {
+          base += ` Gemini Auto-Verify: ${gv.unreviewed_commits_count} unreviewed author commit(s) since ${gv.last_gemini_date || 'none'} → ${gv.verdict} (${gv.score}/100).`;
+        } else {
+          base += ` Gemini Bot: up-to-date on HEAD ${gv.head_sha} (${gv.last_gemini_date || '-'}).`;
+        }
+      }
       return base.trim();
     }
 
@@ -1770,10 +2038,11 @@
       const vHi = vA.filter(v => v.severity === 'High').length;
       const prConf = prs.filter(r => r.conflicts === 'Yes' || r.category === 'Merge Conflicts').length;
       const prCiFail = prs.filter(r => getPrChecks(r.number, r).failed > 0).length;
+      const prGemUnrev = prs.filter(isGemUnreviewed).length;
 
       document.getElementById('homeKpis').innerHTML = [
         bentoKpiHtml({
-          label: 'External PRs (5d+)', val: prs.length, sub: `${prs.filter(r => r.contributor_type === 'External').length} External · ${prs.filter(r => r.contributor_type !== 'External').length} Quadrant`,
+          label: 'External PRs (5d+)', val: prs.length, sub: `${prs.filter(r => r.contributor_type === 'External').length} Ext · ${prs.filter(r => r.contributor_type !== 'External').length} Quad · ${prGemUnrev} Gemini auto-verified`,
           delta: `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${prDelta > 0 ? 'pill-high' : 'pill-green'}">${prDelta >= 0 ? '+' + prDelta : prDelta}</span>`,
           spark: prTrend, color: '#2563eb', onclick: "selectTask('stale_prs')"
         }),
@@ -1836,7 +2105,7 @@
 
       // 3 Launch Cards
       const rCards = [
-        { id: 'stale_prs', title: 'External PRs (5d+)', val: prs.length, pill: 'pill-blue', meta: `${prConf} conflicts · ${prCiFail} with CI failures · ${prs.filter(isWaitRev).length} awaiting review`, desc: 'Track open external & Quadrant PRs (5+ days old) with enhanced status descriptions, full live CI checks, and PR comments.' },
+        { id: 'stale_prs', title: 'External PRs (5d+)', val: prs.length, pill: 'pill-blue', meta: `${prConf} conflicts · ${prCiFail} CI fail · ${prGemUnrev} auto-verified (unreviewed by Gemini)`, desc: 'Track open external & Quadrant PRs (5+ days old) with Gemini auto-verification, full live CI checks, and PR comments.' },
         { id: 'code_scanning', title: 'Code Scanning Alerts', val: csA.length, pill: 'pill-med', meta: `${csHi} High · ${csA.length - csHi} Medium · ${CS.main_open_count} on main`, desc: 'Inspect every live GitHub CodeQL finding with rule IDs, CWE tags, and exact file lines.' },
         { id: 'vulnerabilities', title: 'Security Vulnerabilities', val: vA.length, pill: 'pill-high', meta: `${vCrit} Critical · ${vHi} High · ${(VULN.repo_advisories || []).length} repo advisory`, desc: 'Review each dependency vulnerability across PyPI & Go packages with fixed target versions.' }
       ];
@@ -2022,9 +2291,15 @@
       st.prRev = 'all';
       if (k === 'ci_fail') {
         st.prKpi = 'all';
+        st.prGem = 'all';
         st.prCi = st.prCi === 'failed' ? 'all' : 'failed';
+      } else if (k === 'gem_unrev') {
+        st.prKpi = 'all';
+        st.prCi = 'all';
+        st.prGem = st.prGem === 'unreviewed' ? 'all' : 'unreviewed';
       } else {
         st.prCi = 'all';
+        st.prGem = 'all';
         st.prKpi = st.prKpi === k ? 'all' : k;
       }
       renderPrView();
@@ -2034,7 +2309,7 @@
     function setPrPersonQuery(q) { st.prPersonQuery = (q || '').trim().toLowerCase(); renderPrTable(); }
     function setPrRev(r) { switchPrTab('tracker'); st.prRev = st.prRev === r ? 'all' : r; renderPrView(); }
     function resetPrF() {
-      st.prType = 'all'; st.prCi = 'all'; st.prKpi = 'all'; st.prCat = 'all'; st.prAuthor = 'all'; st.prRev = 'all'; st.prPersonQuery = '';
+      st.prType = 'all'; st.prCi = 'all'; st.prGem = 'all'; st.prKpi = 'all'; st.prCat = 'all'; st.prAuthor = 'all'; st.prRev = 'all'; st.prPersonQuery = '';
       const ps = document.getElementById('prPersonSearch');
       if (ps) ps.value = '';
       renderPrView();
@@ -2282,7 +2557,7 @@
         ['passed', `Successful (${ck.passed})`]
       ];
       return `<tr style="background-color:var(--bg-canvas);">
-        <td colspan="6" class="px-5 py-3.5">
+        <td colspan="7" class="px-5 py-3.5">
           <div class="rounded-xl border overflow-hidden shadow-sm" style="background-color:var(--bg-surface); border-color:var(--border-strong);">
             <!-- Exact GitHub PR Checks Header Banner -->
             <div class="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-3" style="background-color:var(--bg-subtle); border-color:var(--border);">
@@ -2359,8 +2634,10 @@
       const own = parseOwner(r.waiting_on);
       const ping = `Hi ${own.names}, quick follow-up on ${r.pr_id} (${r.title}). Status: ${enhancedStatus} ${r.url}`;
 
+      const gv = getPrVerify(num);
       const tabs = [
         ['overview', 'Overview'],
+        ['verify', gv ? (gv.gemini_state !== 'up_to_date' ? `⚡ Auto-Verify (${gv.score})` : '✦ Gemini OK') : 'Auto-Verify'],
         ['checks', `CI Checks (${ck.total})`],
         ['reviews', `Comments (${cStats.humanTotal})`],
         ['files', `Files (${d.total_files || (d.files || []).length})`],
@@ -2412,7 +2689,20 @@
           <div class="text-[11px] leading-relaxed whitespace-pre-line" style="color:var(--text-secondary);">${esc(d.body_summary)}</div>
         </div>` : '';
 
+        const gvMeta = verifyBadgeMeta(gv);
+        const gvSummaryCard = gv ? `<div class="p-3.5 rounded-xl border space-y-2" style="background-color:var(--bg-surface); border-color:var(--border-strong);">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${gvMeta.pill}">${gvMeta.icon} ${esc(gv.verdict)}</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${scoreTone(gv.score).pill}">${gv.score}/100</span>
+            </div>
+            <button type="button" onclick="openPrDrawer(${num}, 'verify')" class="text-[11px] font-semibold hover:underline" style="color:var(--accent);">Full Auto-Verify report →</button>
+          </div>
+          <div class="text-[11px] leading-relaxed" style="color:var(--text-secondary);">${esc(gv.summary)}</div>
+        </div>` : '';
+
         contentHtml = `
+          ${gvSummaryCard}
           <div class="p-4 rounded-xl space-y-2.5 border" style="background-color:var(--bg-subtle); border-color:var(--border);">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="text-[10px] font-semibold uppercase tracking-wider" style="color:var(--text-muted);">Enhanced PR Status Description</span>
@@ -2440,6 +2730,26 @@
             ${(d.assignees || []).length ? `<div><strong style="color:var(--text-secondary);">Assignees:</strong> ${esc(d.assignees.join(', '))}</div>` : ''}
             <div><strong style="color:var(--text-secondary);">Approvals:</strong> ${esc((r.approvals || '-').replace(/@/g, ''))} · <strong style="color:var(--text-secondary);">Pending:</strong> ${esc((r.pending_reviewers || '-').replace(/@/g, ''))}</div>
           </div>`;
+      } else if (tab === 'verify') {
+        if (!gv) {
+          contentHtml = '<p class="text-xs py-8 text-center" style="color:var(--text-secondary);">No Gemini auto-verification record available for this PR.</p>';
+        } else {
+          const vm = verifyBadgeMeta(gv);
+          contentHtml = `
+            <div class="rounded-xl border overflow-hidden" style="border-color:var(--border-strong); background-color:var(--bg-canvas);">
+              <div class="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2" style="background-color:var(--bg-subtle); border-color:var(--border);">
+                <div class="flex items-center gap-2">
+                  <span class="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold ${vm.pill}">${vm.icon} ${esc(gv.verdict)}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${scoreTone(gv.score).pill}">Score ${gv.score}/100</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" onclick="copyVerifyReport(${num}, this)" class="px-2.5 py-1 rounded-lg text-[10.5px] font-semibold" style="background-color:var(--bg-surface); border:1px solid var(--border);">Copy Report</button>
+                  <button type="button" onclick="copyRaw('/gemini review', this, 'Copy /gemini review')" class="px-2.5 py-1 rounded-lg text-[10.5px] font-semibold pill-purple">Copy /gemini review</button>
+                </div>
+              </div>
+              ${verifyPanelBodyHtml(r, gv, true)}
+            </div>`;
+        }
       } else if (tab === 'checks') {
         const runs = ck.runs || [];
         const ckMeta = ghCheckSummaryMeta(ck);
@@ -2688,6 +2998,9 @@
       const ciFailPrs = activeRows.filter(r => getPrChecks(r.number, r).failed > 0).length;
       const ciFailRuns = activeRows.reduce((acc, r) => acc + (getPrChecks(r.number, r).failed || 0), 0);
       const ciTotalRuns = activeRows.reduce((acc, r) => acc + (getPrChecks(r.number, r).total || 0), 0);
+      const gemUnrevPrs = activeRows.filter(isGemUnreviewed).length;
+      const gemUpPrs = activeRows.filter(r => { const gv = getPrVerify(r.number); return gv && gv.gemini_state === 'up_to_date'; }).length;
+      const gemNewCommits = activeRows.reduce((acc, r) => { const gv = getPrVerify(r.number); return acc + ((gv && gv.gemini_state !== 'up_to_date') ? (gv.unreviewed_commits_count || 0) : 0); }, 0);
       const prevElig = prev ? getEligiblePrRows(prev).length : 0;
       const delta = prev ? allSnapRows.length - prevElig : 0;
       const trend = SNAPS.map(s => getEligiblePrRows(s).length);
@@ -2701,11 +3014,12 @@
           delta: prDateActive
             ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-blue">Date Filter</span>'
             : (prev ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${delta > 0 ? 'pill-high' : 'pill-green'}">${delta >= 0 ? '+' + delta : delta}</span>` : ''),
-          spark: trend, color: '#2563eb', active: st.prTab === 'tracker' && st.prKpi === 'all' && st.prCi === 'all', onclick: "setPrKpi('all')"
+          spark: trend, color: '#2563eb', active: st.prTab === 'tracker' && st.prKpi === 'all' && st.prCi === 'all' && st.prGem === 'all', onclick: "setPrKpi('all')"
         }),
         bentoKpiHtml({ label: 'Waiting on Reviewers', val: revN, sub: 'Review, re-review & 2nd LGTM', progress: Math.round((revN / Math.max(1, activeRows.length)) * 100), color: '#4f46e5', active: st.prTab === 'tracker' && st.prKpi === 'reviewer', onclick: "setPrKpi('reviewer')" }),
         bentoKpiHtml({ label: 'Author Action / Conflicts', val: blkN, sub: `${confN} with merge conflicts`, progress: Math.round((blkN / Math.max(1, activeRows.length)) * 100), color: confN ? '#e11d48' : '#d97706', active: st.prTab === 'tracker' && st.prKpi === 'author', onclick: "setPrKpi('author')" }),
-        bentoKpiHtml({ label: 'CI Check Failures', val: ciFailPrs, sub: `${ciFailRuns} failed across ${ciTotalRuns} live tests`, delta: ciFailPrs ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-crit">CI Fail</span>' : '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-green">Clear</span>', progress: Math.round((ciFailPrs / Math.max(1, activeRows.length)) * 100), color: ciFailPrs ? '#dc2626' : '#059669', active: st.prTab === 'tracker' && st.prCi === 'failed', onclick: "setPrKpi('ci_fail')" })
+        bentoKpiHtml({ label: 'CI Check Failures', val: ciFailPrs, sub: `${ciFailRuns} failed across ${ciTotalRuns} live tests`, delta: ciFailPrs ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-crit">CI Fail</span>' : '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-green">Clear</span>', progress: Math.round((ciFailPrs / Math.max(1, activeRows.length)) * 100), color: ciFailPrs ? '#dc2626' : '#059669', active: st.prTab === 'tracker' && st.prCi === 'failed', onclick: "setPrKpi('ci_fail')" }),
+        bentoKpiHtml({ label: 'Unreviewed by Gemini', val: gemUnrevPrs, sub: `${gemNewCommits} new commits · ${gemUpPrs} up-to-date`, delta: '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-purple">Auto-Verified</span>', progress: Math.round((gemUnrevPrs / Math.max(1, activeRows.length)) * 100), color: '#7c3aed', active: st.prTab === 'tracker' && st.prGem === 'unreviewed', onclick: "setPrKpi('gem_unrev')" })
       ].join('');
 
       document.getElementById('prTypeSeg').innerHTML = segHtml(
@@ -2716,6 +3030,13 @@
         [['all', 'CI: All'], ['failed', `Failing CI (${ciFailPrs})`], ['clear', `No Failures (${activeRows.length - ciFailPrs})`]],
         st.prCi, "st.prCi='__K__'; renderPrView()"
       );
+      const gemSegEl = document.getElementById('prGemSeg');
+      if (gemSegEl) {
+        gemSegEl.innerHTML = segHtml(
+          [['all', 'Gemini: All'], ['unreviewed', `Auto-Verified (${gemUnrevPrs})`], ['up_to_date', `Gemini OK (${gemUpPrs})`]],
+          st.prGem, "st.prGem='__K__'; renderPrView()"
+        );
+      }
 
       // Populate Author & Reviewer person filter dropdowns dynamically from active PRs
       const prAuthCounts = {}, prRevCounts = {};
@@ -2755,6 +3076,8 @@
       const cStats = getPrCommentStats(r.number);
       const ck = getPrChecks(r.number, r);
       const isExpanded = Boolean(st.expandedChecks[String(r.number)] && ck.total > 0);
+      const gv = getPrVerify(r.number);
+      const isVerifyExp = Boolean(st.expandedVerify[String(r.number)] && gv);
       const enhancedStatus = getEnhancedPrStatus(r);
       const chg = r.daily_change === 'New'
         ? '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold pill-purple">NEW</span>'
@@ -2789,6 +3112,42 @@
       const confBadge = (r.conflicts === 'Yes' && r.category !== 'Merge Conflicts')
         ? '<span class="px-1.5 py-0 rounded text-[9.5px] font-semibold pill-crit">Conflict</span>'
         : '';
+      let gemCell = '<span class="text-[11px]" style="color:var(--text-muted);">—</span>';
+      if (gv) {
+        const vm = verifyBadgeMeta(gv);
+        const stn = scoreTone(gv.score);
+        if (gv.gemini_state !== 'up_to_date') {
+          const secOk = gv.gates?.security?.status === 'pass';
+          const qualOk = gv.gates?.quality?.status === 'pass';
+          gemCell = `<div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-1">
+              <span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold ${vm.pill}">${vm.icon} ${esc(vm.short)}</span>
+              <span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-mono font-bold ${stn.pill}">${gv.score}/100</span>
+            </div>
+            <div class="text-[10.5px] font-medium" style="color:var(--text-primary);">
+              ${gv.unreviewed_commits_count} new commit${gv.unreviewed_commits_count === 1 ? '' : 's'}${gv.last_gemini_date ? ` since ${esc(gv.last_gemini_date)}` : ''}${gv.rebased_after_gemini ? ' <span class="px-1 rounded text-[9px] pill-med">rebased</span>' : ''}
+            </div>
+            <div class="text-[10px] font-mono" style="color:var(--text-secondary);">
+              ${gv.unreviewed_files_count} files (<span class="text-emerald-600">+${gv.unreviewed_additions}</span>/<span class="text-rose-600">-${gv.unreviewed_deletions}</span>) · Sec ${secOk ? '✓' : '!'} · Qual ${qualOk ? '✓' : '!'}
+            </div>
+            <button type="button" onclick="event.stopPropagation(); toggleInlineVerify(${r.number})" class="text-[10.5px] font-semibold hover:underline inline-flex items-center gap-1" style="color:#7c3aed;">
+              ${isVerifyExp ? 'Hide Auto-Verify ▴' : 'Inspect Auto-Verify ▾'}
+            </button>
+          </div>`;
+        } else {
+          gemCell = `<div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-1">
+              <span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold pill-green">✦ Gemini Up-to-Date</span>
+              <span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-mono font-bold ${stn.pill}">${gv.score}/100</span>
+            </div>
+            <div class="text-[10.5px] font-mono" style="color:var(--text-secondary);">Reviewed ${esc(gv.head_sha)} · ${esc(gv.last_gemini_date || '-')}</div>
+            <div class="text-[10px]" style="color:var(--text-muted);">${gv.gemini_inline_count} inline note${gv.gemini_inline_count === 1 ? '' : 's'} · 0 unreviewed</div>
+            <button type="button" onclick="event.stopPropagation(); toggleInlineVerify(${r.number})" class="text-[10.5px] font-semibold hover:underline inline-flex items-center gap-1" style="color:var(--text-secondary);">
+              ${isVerifyExp ? 'Hide details ▴' : 'View details ▾'}
+            </button>
+          </div>`;
+        }
+      }
       const mainRow = `<tr onclick="openPrDrawer(${r.number})" class="t-row cursor-pointer align-top">
         <td class="py-3.5 px-5 whitespace-nowrap">
           <div><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="font-mono font-bold hover:underline" style="color:var(--accent);">${esc(r.pr_id)}</a>${chg}</div>
@@ -2802,11 +3161,12 @@
           </div>
           <div class="text-[11px] leading-snug line-clamp-2" style="color:var(--text-secondary);" title="${esc(enhancedStatus)}">${esc(enhancedStatus)}</div>
         </td>
+        <td class="py-3.5 px-3">${gemCell}</td>
         <td class="py-3.5 px-3">${ciCell}</td>
         <td class="py-3.5 px-3 text-[11px]"><div class="flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${own.role === 'Author' ? 'pill-med' : 'pill-blue'}">${esc(own.role)}</span><span class="truncate" style="color:var(--text-primary);" title="${esc(own.names)}">${esc(own.names)}</span></div></td>
         <td class="py-3.5 px-4 text-right" style="color:var(--text-muted);">›</td>
       </tr>`;
-      return isExpanded ? mainRow + inlineChecksRowHtml(r, ck) : mainRow;
+      return mainRow + (isVerifyExp ? inlineVerifyRowHtml(r, gv) : '') + (isExpanded ? inlineChecksRowHtml(r, ck) : '');
     }
 
     function getFilteredPrRows() {
@@ -2816,6 +3176,9 @@
         const ck = getPrChecks(r.number, r);
         if (st.prCi === 'failed' && ck.failed <= 0) return false;
         if (st.prCi === 'clear' && ck.failed > 0) return false;
+        const gv = getPrVerify(r.number);
+        if (st.prGem === 'unreviewed' && (!gv || gv.gemini_state === 'up_to_date')) return false;
+        if (st.prGem === 'up_to_date' && (!gv || gv.gemini_state !== 'up_to_date')) return false;
         if (st.prKpi === 'reviewer' && !isWaitRev(r)) return false;
         if (st.prKpi === 'author' && !isBlkAuth(r)) return false;
         if (st.prAuthor !== 'all' && r.author !== st.prAuthor) return false;
@@ -2844,6 +3207,11 @@
         if (sort === 'last_action_desc') {
           return toIsoDate(b.last_action_iso, b.last_action_on).localeCompare(toIsoDate(a.last_action_iso, a.last_action_on)) || (b.number - a.number);
         }
+        if (sort === 'verify_score_asc') {
+          const sa = getPrVerify(a.number)?.score ?? 999;
+          const sb = getPrVerify(b.number)?.score ?? 999;
+          return (sa - sb) || (a.number - b.number);
+        }
         if (sort === 'number_desc') return b.number - a.number;
         if (sort === 'number_asc') return a.number - b.number;
         const confDiff = (b.conflicts === 'Yes' ? 1 : 0) - (a.conflicts === 'Yes' ? 1 : 0);
@@ -2858,6 +3226,14 @@
     function renderPrTable() {
       const baseRows = getActiveStaleRows();
       const list = getFilteredPrRows();
+      const togVBtn = document.getElementById('toggleAllVerifyBtn');
+      if (togVBtn) {
+        const vTargets = list.filter(r => getPrVerify(r.number));
+        const vExp = vTargets.filter(r => st.expandedVerify[String(r.number)]).length;
+        togVBtn.textContent = vExp > 0 && vExp === vTargets.length
+          ? 'Hide All Verifications ▴'
+          : 'Show All Verifications ▾';
+      }
       const togBtn = document.getElementById('toggleAllChecksBtn');
       if (togBtn) {
         const expCnt = list.filter(r => st.expandedChecks[String(r.number)]).length;
@@ -2873,13 +3249,14 @@
       const pills = [];
       if (st.prKpi !== 'all') pills.push(st.prKpi === 'reviewer' ? 'Waiting on Reviewers' : 'Author Action / Conflicts');
       if (st.prCi !== 'all') pills.push(st.prCi === 'failed' ? 'Failing CI' : 'No CI Failures');
+      if (st.prGem !== 'all') pills.push(st.prGem === 'unreviewed' ? 'Unreviewed by Gemini (Auto-Verified)' : 'Gemini Up-to-Date');
       if (st.prAuthor !== 'all') pills.push(`Author: ${st.prAuthor}`);
       if (st.prRev !== 'all') pills.push(`Reviewer: ${st.prRev.replace(/^@/, '')}`);
       if (st.prPersonQuery) pills.push(`Person: "${st.prPersonQuery}"`);
       document.getElementById('prFilterPills').innerHTML = pills.length
         ? pills.map(p => `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-blue">${esc(p)}</span>`).join('') + `<button type="button" onclick="resetPrF()" class="text-[11px] font-semibold text-rose-600 hover:underline pl-1">Clear</button>` : '';
 
-      document.getElementById('prTableBody').innerHTML = list.length ? list.map(r => prRowHtml(r)).join('') : `<tr><td colspan="6" class="py-10 text-center text-xs" style="color:var(--text-secondary);">${(st.prDateFrom || st.prDateTo) ? 'No PRs (5d+) match this date range. <button type="button" onclick="clearCalRange(\'pr\')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All Dates</button>' : 'No PRs (5d+) match your filters.'}</td></tr>`;
+      document.getElementById('prTableBody').innerHTML = list.length ? list.map(r => prRowHtml(r)).join('') : `<tr><td colspan="7" class="py-10 text-center text-xs" style="color:var(--text-secondary);">${(st.prDateFrom || st.prDateTo) ? 'No PRs (5d+) match this date range. <button type="button" onclick="clearCalRange(\'pr\')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All Dates</button>' : 'No PRs (5d+) match your filters.'}</td></tr>`;
     }
 
     function renderPrDiff() {
@@ -3096,6 +3473,7 @@
           `Author : ${r.author}`,
           `Last action taken on : ${fmtDate(r.last_action_iso, r.last_action_on)}`,
           `CI Checks : ${ckLine}`,
+          `Gemini Verify : ${(() => { const gv = getPrVerify(r.number); if (!gv) return 'Not scanned'; return gv.gemini_state !== 'up_to_date' ? `${gv.verdict} (${gv.score}/100) — ${gv.unreviewed_commits_count} unreviewed commit(s) since ${gv.last_gemini_date || 'none'}` : `Gemini Up-to-Date on HEAD ${gv.head_sha} (${gv.last_gemini_date || '-'})`; })()}`,
           `Status : ${getEnhancedPrStatus(r)}`,
           ''
         );

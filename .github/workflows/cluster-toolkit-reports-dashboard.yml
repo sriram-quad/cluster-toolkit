@@ -16,12 +16,18 @@
 name: Cluster Toolkit Unified Reports Dashboard
 
 # [AUTO SCHEDULE]
-# Runs automatically every day (Monday-Sunday) at 10:40 UTC (4:10 PM Asia/Kolkata).
-# Also supports manual one-click runs from the Actions tab (workflow_dispatch).
+# Runs automatically every day (Monday-Sunday) at 10:40 UTC (4:10 PM Asia/Kolkata)
+# once merged into the repository's default branch.
+# Also runs on pull requests touching the reports tooling and supports manual
+# one-click runs from the Actions tab (workflow_dispatch).
 # yamllint disable-line rule:truthy
 on:
   schedule:
   - cron: "40 10 * * *"  # Daily 4:10 PM Asia/Kolkata (10:40 UTC)
+  pull_request:
+    paths:
+    - "tools/github/cluster_toolkit_reports/**"
+    - ".github/workflows/cluster-toolkit-reports-dashboard.yml"
   workflow_dispatch:
     inputs:
       min_age_days:
@@ -35,7 +41,12 @@ on:
         default: false
         type: boolean
       refresh_security:
-        description: "Fetch live Code Scanning and SBOM/OSV vulnerabilities"
+        description: "Fetch live Code Scanning, Gemini Auto-Verify, and SBOM/OSV vulnerabilities"
+        required: false
+        default: true
+        type: boolean
+      publish_pages:
+        description: "Publish updated dashboard to GitHub Pages (requires REPORTS_PAGES_REMOTE + REPORTS_PAGES_TOKEN)"
         required: false
         default: true
         type: boolean
@@ -64,8 +75,8 @@ jobs:
         persist-credentials: false
 
     # [HISTORY & CACHE PERSISTENCE]
-    # Preserves daily PR snapshots and security/comment caches across runs so
-    # historical date reconstruction and day-over-day diffs work automatically.
+    # Preserves daily PR snapshots and security/comment/auto-verify caches across
+    # runs so historical date reconstruction and day-over-day diffs work automatically.
     - name: Restore report history and cache
       uses: actions/cache/restore@v4
       with:
@@ -97,8 +108,8 @@ jobs:
           --wait-on-ratelimit \
           "${EXTRA_ARGS[@]}"
 
-    # [STEP 2: UNIFIED HTML DASHBOARD (PRS + COMMENTS + CODEQL + SBOM/OSV CVES)]
-    - name: Build Unified Cluster Toolkit Reports Dashboard
+    # [STEP 2: UNIFIED HTML DASHBOARD + GEMINI AUTO-VERIFICATION + CODEQL + CVES]
+    - name: Build Unified Reports Dashboard with Gemini Auto-Verification
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         REPO_NAME: ${{ vars.CTK_REPORTS_TARGET_REPO || 'GoogleCloudPlatform/cluster-toolkit' }}
@@ -113,11 +124,12 @@ jobs:
           --repo "${REPO_NAME}" \
           --output-dir cluster_toolkit_reports \
           --sheet-url "${SHEET_SHARE_URL}" \
+          --github-summary "${GITHUB_STEP_SUMMARY}" \
           "${EXTRA_ARGS[@]}"
 
     - name: Save updated report history and cache
       uses: actions/cache/save@v4
-      if: always()
+      if: always() && github.event_name != 'pull_request'
       with:
         path: |
           cluster_toolkit_reports/history
@@ -135,9 +147,32 @@ jobs:
           cluster_toolkit_reports/daily/
         retention-days: 90
 
+    # [OPTIONAL DAILY GITHUB PAGES DEPLOY]
+    - name: Publish unified dashboard to GitHub Pages (optional)
+      if: >-
+        success() &&
+        github.event_name != 'pull_request' &&
+        inputs.publish_pages != false
+      env:
+        REPORTS_PAGES_REMOTE: ${{ vars.REPORTS_PAGES_REMOTE || '' }}
+        REPORTS_PAGES_TOKEN: ${{ secrets.REPORTS_PAGES_TOKEN }}
+        REPO_NAME: ${{ vars.CTK_REPORTS_TARGET_REPO || 'GoogleCloudPlatform/cluster-toolkit' }}
+        SHEET_SHARE_URL: ${{ vars.STALE_PR_SHEET_URL || '' }}
+      run: |
+        if [[ -z "${REPORTS_PAGES_REMOTE}" || -z "${REPORTS_PAGES_TOKEN}" ]]; then
+          echo "REPORTS_PAGES_REMOTE or REPORTS_PAGES_TOKEN not configured; skipping Pages publish."
+          exit 0
+        fi
+        python3 tools/github/cluster_toolkit_reports/publish_gh_pages.py \
+          --output-dir cluster_toolkit_reports \
+          --remote "${REPORTS_PAGES_REMOTE}" \
+          --repo "${REPO_NAME}" \
+          --sheet-url "${SHEET_SHARE_URL}" \
+          --no-refresh
+
     # [OPTIONAL GOOGLE CHAT ALERT]
     - name: Post daily summary to Google Chat (optional)
-      if: success()
+      if: success() && github.event_name != 'pull_request'
       env:
         GCHAT_WEBHOOK_URL: ${{ secrets.GCHAT_WEBHOOK_URL }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

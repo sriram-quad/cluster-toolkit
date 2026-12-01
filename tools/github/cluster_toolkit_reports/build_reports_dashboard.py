@@ -47,6 +47,7 @@ from zoneinfo import ZoneInfo
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
+import gemini_auto_verify  # noqa: E402
 import stale_pr_collector as collector  # noqa: E402
 
 DEFAULT_REPO = "GoogleCloudPlatform/cluster-toolkit"
@@ -828,8 +829,8 @@ def fetch_newest_and_deep_prs(
     latest_snap_rows: list[dict],
     gh_headers: dict[str, str],
     tz: ZoneInfo,
-) -> tuple[dict, dict]:
-    """Fetch eligible (>= 5d) external PRs plus full CI check runs and comments per PR."""
+) -> tuple[dict, dict, dict]:
+    """Fetch eligible (>= 5d) external PRs, live CI checks, comments, and Gemini verification."""
     rev_map = collector.load_reviewer_map(SCRIPT_DIR / "reviewer_map.json")
     client = collector.GitHubClient(reviewer_map=rev_map)
     now_local = dt.datetime.now(tz)
@@ -868,7 +869,7 @@ def fetch_newest_and_deep_prs(
     def fmt_name(login: str) -> str:
         return rev_map.get((login or "").lower(), login or "")
 
-    def fetch_one(num: int) -> tuple[str, dict]:
+    def fetch_one(num: int) -> tuple[str, dict, dict]:
         pr = http_json(f"https://api.github.com/repos/{repo}/pulls/{num}", gh_headers)
         head = pr.get("head") or {}
         head_sha = head.get("sha") or ""
@@ -888,12 +889,33 @@ def fetch_newest_and_deep_prs(
             f"https://api.github.com/repos/{repo}/issues/{num}/comments?per_page=100",
             gh_headers,
         )
-        files_raw = http_json(
-            f"https://api.github.com/repos/{repo}/pulls/{num}/files?per_page=30",
+        files_raw = http_json_paginated(
+            f"https://api.github.com/repos/{repo}/pulls/{num}/files?per_page=100",
             gh_headers,
+            max_pages=3,
         )
 
         checks = fetch_all_pr_checks(repo, head_sha, gh_headers)
+
+        verify_entry = gemini_auto_verify.evaluate_pr_verification(
+            repo=repo,
+            pr=pr,
+            commits_raw=commits_raw,
+            reviews_raw=reviews_raw,
+            inline_raw=inline_raw,
+            pr_files_raw=files_raw,
+            checks=checks,
+            tz=tz,
+            fetch_compare_fn=lambda base_sha, tip_sha: http_json(
+                f"https://api.github.com/repos/{repo}/compare/{base_sha}...{tip_sha}",
+                gh_headers,
+            ),
+            fetch_commit_fn=lambda commit_sha: http_json(
+                f"https://api.github.com/repos/{repo}/commits/{commit_sha}",
+                gh_headers,
+            ),
+            now_local=now_local,
+        )
 
         commits = [
             {
@@ -981,46 +1003,54 @@ def fetch_newest_and_deep_prs(
             key=lambda x: -(x["additions"] + x["deletions"]),
         )[:15]
 
-        return str(num), {
-            "head_branch": head.get("label") or head.get("ref") or "",
-            "base_branch": (pr.get("base") or {}).get("ref") or "develop",
-            "body_summary": clean_text(pr.get("body") or "", 650, strip_checklist=True),
-            "assignees": [
-                fmt_name(a.get("login") or "")
-                for a in (pr.get("assignees") or [])
-                if a.get("login")
-            ],
-            "labels": [
-                lbl.get("name") or ""
-                for lbl in (pr.get("labels") or [])
-                if lbl.get("name")
-            ],
-            "total_commits": pr.get("commits") or len(commits_raw),
-            "total_files": pr.get("changed_files") or len(files_raw),
-            "additions": pr.get("additions") or 0,
-            "deletions": pr.get("deletions") or 0,
-            "review_comments_count": pr.get("review_comments") or 0,
-            "issue_comments_count": pr.get("comments") or 0,
-            "checks": checks,
-            "commits": commits,
-            "reviews": reviews,
-            "review_comments": review_comments[-30:][::-1],
-            "gemini_comments": gemini_comments[-10:][::-1],
-            "comments": comments,
-            "files": files,
-        }
+        return (
+            str(num),
+            {
+                "head_branch": head.get("label") or head.get("ref") or "",
+                "base_branch": (pr.get("base") or {}).get("ref") or "develop",
+                "body_summary": clean_text(
+                    pr.get("body") or "", 650, strip_checklist=True
+                ),
+                "assignees": [
+                    fmt_name(a.get("login") or "")
+                    for a in (pr.get("assignees") or [])
+                    if a.get("login")
+                ],
+                "labels": [
+                    lbl.get("name") or ""
+                    for lbl in (pr.get("labels") or [])
+                    if lbl.get("name")
+                ],
+                "total_commits": pr.get("commits") or len(commits_raw),
+                "total_files": pr.get("changed_files") or len(files_raw),
+                "additions": pr.get("additions") or 0,
+                "deletions": pr.get("deletions") or 0,
+                "review_comments_count": pr.get("review_comments") or 0,
+                "issue_comments_count": pr.get("comments") or 0,
+                "checks": checks,
+                "commits": commits,
+                "reviews": reviews,
+                "review_comments": review_comments[-30:][::-1],
+                "gemini_comments": gemini_comments[-10:][::-1],
+                "comments": comments,
+                "files": files,
+            },
+            verify_entry,
+        )
 
     deep: dict[str, dict] = {}
+    gemini_verify: dict[str, dict] = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-        for pr_key, details in pool.map(fetch_one, pr_nums):
+        for pr_key, details, verify_entry in pool.map(fetch_one, pr_nums):
             deep[pr_key] = details
+            gemini_verify[pr_key] = verify_entry
 
     newest_payload = {
         "generated_at": fmt_std_ts(now_local),
         "date": now_local.strftime("%Y-%m-%d"),
         "rows": newest_rows,
     }
-    return newest_payload, deep
+    return newest_payload, deep, gemini_verify
 
 
 def build_reports_dashboard(
@@ -1030,6 +1060,7 @@ def build_reports_dashboard(
     refresh_live: bool = True,
     tz_name: str = DEFAULT_TZ,
     out_path: Path | None = None,
+    github_summary_path: Path | None = None,
 ) -> Path:
     """Assemble and write the self-contained `reports_dashboard.html` file."""
     tz = ZoneInfo(tz_name)
@@ -1048,6 +1079,7 @@ def build_reports_dashboard(
     sec_cache = cache_dir / "security_snapshot.json"
     newest_cache = cache_dir / "newest_prs.json"
     deep_cache = cache_dir / "pr_deep_details.json"
+    verify_cache = cache_dir / "gemini_verify.json"
 
     security = (
         json.loads(sec_cache.read_text(encoding="utf-8"))
@@ -1062,6 +1094,11 @@ def build_reports_dashboard(
     pr_details = (
         json.loads(deep_cache.read_text(encoding="utf-8"))
         if deep_cache.exists()
+        else {}
+    )
+    gemini_verify = (
+        json.loads(verify_cache.read_text(encoding="utf-8"))
+        if verify_cache.exists()
         else {}
     )
 
@@ -1081,12 +1118,16 @@ def build_reports_dashboard(
                 encoding="utf-8",
             )
         except Exception as exc:  # pylint: disable=broad-except
-            print(f"[warn] Live security fetch failed, using cache: {exc}", file=sys.stderr)
+            print(
+                f"[warn] Live security fetch failed, using cache: {exc}",
+                file=sys.stderr,
+            )
         try:
-            newest_prs, fresh_details = fetch_newest_and_deep_prs(
+            newest_prs, fresh_details, fresh_verify = fetch_newest_and_deep_prs(
                 repo, latest_rows, gh_headers, tz
             )
             pr_details = {**pr_details, **fresh_details}
+            gemini_verify = {**gemini_verify, **fresh_verify}
             newest_cache.write_text(
                 json.dumps(newest_prs, indent=2, ensure_ascii=False),
                 encoding="utf-8",
@@ -1095,8 +1136,15 @@ def build_reports_dashboard(
                 json.dumps(pr_details, indent=2, ensure_ascii=False),
                 encoding="utf-8",
             )
+            verify_cache.write_text(
+                json.dumps(gemini_verify, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
         except Exception as exc:  # pylint: disable=broad-except
-            print(f"[warn] Live PR details fetch failed, using cache: {exc}", file=sys.stderr)
+            print(
+                f"[warn] Live PR details fetch failed, using cache: {exc}",
+                file=sys.stderr,
+            )
 
     payload = {
         "sheetUrl": sheet_url or os.environ.get("SHEET_SHARE_URL", ""),
@@ -1104,6 +1152,7 @@ def build_reports_dashboard(
         "newestPrs": newest_prs,
         "prDetails": pr_details,
         "security": security,
+        "geminiVerify": gemini_verify,
     }
     tpl = TEMPLATE_PATH.read_text(encoding="utf-8")
     if PLACEHOLDER not in tpl:
@@ -1114,6 +1163,20 @@ def build_reports_dashboard(
     out_html = out_path or (output_dir / "reports_dashboard.html")
     out_html.parent.mkdir(parents=True, exist_ok=True)
     out_html.write_text(tpl.replace(PLACEHOLDER, safe_json, 1), encoding="utf-8")
+
+    if github_summary_path and gemini_verify:
+        active_nums = {str(r["number"]) for r in latest_rows if r.get("number")}
+        summary_subset = (
+            {k: v for k, v in gemini_verify.items() if k in active_nums}
+            if active_nums
+            else gemini_verify
+        )
+        md = gemini_auto_verify.build_step_summary_markdown(summary_subset, repo=repo)
+        if md:
+            github_summary_path.parent.mkdir(parents=True, exist_ok=True)
+            with github_summary_path.open("a", encoding="utf-8") as fh:
+                fh.write(md)
+
     return out_html
 
 
@@ -1150,6 +1213,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Optional custom output HTML path",
     )
+    parser.add_argument(
+        "--github-summary",
+        type=Path,
+        default=None,
+        help="Optional path (e.g. $GITHUB_STEP_SUMMARY) to append Gemini auto-verify markdown",
+    )
     return parser.parse_args(argv)
 
 
@@ -1163,6 +1232,7 @@ def main(argv: list[str] | None = None) -> int:
         refresh_live=not args.no_refresh,
         tz_name=args.timezone,
         out_path=args.out,
+        github_summary_path=args.github_summary,
     )
     print(f"Built unified Cluster Toolkit Reports dashboard -> {out_file}")
     return 0
