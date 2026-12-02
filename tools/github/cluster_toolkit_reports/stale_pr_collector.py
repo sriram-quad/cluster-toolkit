@@ -2052,7 +2052,7 @@ def main() -> int:
         "--min-age-days",
         type=int,
         default=DEFAULT_MIN_AGE_DAYS,
-        help="Minimum PR age in days to flag as stale (default: 7)",
+        help="Minimum PR age in days to flag as stale (default: 5)",
     )
     parser.add_argument(
         "--min-inactive-days",

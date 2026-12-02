@@ -18,10 +18,11 @@
 Combines four live/historical views into a single self-contained interactive
 HTML report (`reports_dashboard.html`) using only the Python 3 standard library:
   1. Overview — cross-report KPIs and quick launch cards.
-  2. Stale External PRs — multi-day snapshot history, newest (< 14d) external
-     PRs, reviewer/author action queues, and a 4-tab Deep PR Inspector with
-     CI checks, commits, changed files, nested inline code-review comments,
-     conversation comments, and Gemini Code Assist suggestions.
+  2. External PRs (5+ Days Old) — multi-day snapshot history, automated Gemini
+     review gap detection & 4-gate diff verification, full paginated live CI
+     check runs, inline Daily Chat Alert, and a 6-tab Deep PR Inspector with
+     Auto-Verify, CI checks, commits, changed files, nested inline code-review
+     comments, conversation comments, and Gemini Code Assist suggestions.
   3. Code Scanning — full historical CodeQL alert reconstruction (open, fixed,
      and dismissed timestamps) for any calendar report date.
   4. Security Vulnerabilities — dependency-graph SBOM scanned against OSV.dev

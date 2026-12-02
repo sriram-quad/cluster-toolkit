@@ -13,26 +13,27 @@ using only the Python 3 standard library (zero third-party dependencies).
    review gap detection & 4-gate diff verification** for author commits pushed
    after `gemini-code-assist[bot]`'s last review, full paginated live CI check
    runs (GitHub Actions, Google Cloud Build, Google CLA, and commit statuses),
-   standardized `YYYY-MM-DD` date dropdowns, inline Daily Chat Alert,
-   multi-sheet Excel tracker (`.xlsx`), and a 6-tab **Deep PR Inspector**
-   featuring Auto-Verify, all live CI tests, nested inline code-review comments,
-   conversation comments, Gemini Code Assist suggestions, commits, and changed
-   files.
+   standardized `YYYY-MM-DD` dates with a compact calendar picker, inline Daily
+   Chat Alert, streamlined 13-column multi-sheet Excel tracker (`.xlsx`), and a
+   6-tab **Deep PR Inspector** featuring Auto-Verify, all live CI tests, nested
+   inline code-review comments, conversation comments, Gemini Code Assist
+   suggestions, commits, and changed files.
 3. **Code Scanning Alerts (CodeQL)** — Full historical alert reconstruction
-   (open, fixed, and dismissed timestamps) with a visual **Report Date**
-   calendar showing the exact alerts open on any chosen day.
+   (open, fixed, and dismissed timestamps) with a compact calendar picker
+   showing the exact alerts open on any chosen day.
 4. **Security Vulnerabilities (SBOM + OSV.dev)** — Dependency-graph SBOM queried
    against OSV.dev, deduplicated across CVE/GHSA/GO aliases with package upgrade
-   targets, published repository advisories, and historical date filtering.
+   targets, published repository advisories, and compact calendar date lookup.
 
 ## What It Fetches (Read-Only APIs)
 
-- `GET /repos/{owner}/{repo}/pulls?state=open` — Open external PRs (stale and `< 14d`).
+- `GET /repos/{owner}/{repo}/pulls?state=open` — Open external PRs (5+ days old).
 - `GET /repos/{owner}/{repo}/pulls/{number}` — Merge/conflict state, branch, diff stats.
-- `GET /repos/{owner}/{repo}/pulls/{number}/reviews` — Human reviews and states.
-- `GET /repos/{owner}/{repo}/pulls/{number}/comments` — Inline code-review threads and Gemini suggestions.
+- `GET /repos/{owner}/{repo}/pulls/{number}/reviews` — Human and Gemini bot reviews with immutable `commit_id`.
+- `GET /repos/{owner}/{repo}/pulls/{number}/comments` — Inline code-review threads and Gemini suggestions (`original_commit_id`).
 - `GET /repos/{owner}/{repo}/issues/{number}/comments` — PR conversation comments.
-- `GET /repos/{owner}/{repo}/pulls/{number}/commits` and `/files` — Commits and top changed files.
+- `GET /repos/{owner}/{repo}/pulls/{number}/commits` and `/files` — Commits and PR changed files.
+- `GET /repos/{owner}/{repo}/compare/{base}...{head}` and `/commits/{sha}` — Unreviewed author commit diffs for Gemini Auto-Verification (excluding 2-parent branch-sync merges).
 - `GET /repos/{owner}/{repo}/commits/{sha}/check-runs` and `/status` — Complete paginated CI check-run and commit-status test results.
 - `GET /repos/{owner}/{repo}/code-scanning/alerts` and `/analyses` — Full CodeQL alert lifecycle.
 - `GET /repos/{owner}/{repo}/dependency-graph/sbom` and `/security-advisories` — SBOM packages and repo advisories.
@@ -41,10 +42,10 @@ using only the Python 3 standard library (zero third-party dependencies).
 ## Outputs Generated
 
 - `reports_dashboard.html` — Self-contained interactive HTML dashboard (Executive Light and Dark themes).
-- `stale_pr_master_tracker.xlsx` — Multi-sheet Excel workbook (`Latest Report`, `Summary & Reviewer Queue`, `Day-over-Day Changes`, `All Days Combined`, plus rolling daily tabs).
+- `stale_pr_master_tracker.xlsx` — Multi-sheet Excel workbook (`Latest Report` 13-column view, `Summary & Reviewer Queue`, `Day-over-Day Changes`, `All Days Combined`, plus rolling daily tabs).
 - `daily/stale_pr_report_YYYY-MM-DD.xlsx` — Standalone daily Excel report.
 - `daily/stale_pr_chat_alert_YYYY-MM-DD.txt` — Ready-to-post team chat summary.
-- `history/YYYY-MM-DD.json` and `reports_cache/*.json` — Daily snapshots and security/PR caches.
+- `history/YYYY-MM-DD.json` and `reports_cache/*.json` — Daily snapshots, CI/comment details, `gemini_verify.json`, and security caches.
 
 ## Permissions Required
 
