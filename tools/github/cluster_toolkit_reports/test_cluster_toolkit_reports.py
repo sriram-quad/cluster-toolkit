@@ -437,7 +437,6 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert "<!DOCTYPE html>" in html
     assert "no-cache, no-store, must-revalidate" in html
     assert brd.PLACEHOLDER not in html
-    assert "Report Date (Full Day Snapshot)" in html
     assert "Showing PRs ≥ 5 days old" in html
     assert "Enhanced PR Status Description" in html
     assert "Gemini / Auto-Verify" in html
@@ -449,6 +448,12 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert 'id="prDateField"' not in html
     assert 'id="prDatePresets"' not in html
     assert 'id="topSnapSelect"' not in html
+    assert 'id="csDateMode"' not in html
+    assert 'id="csDatePresets"' not in html
+    assert 'id="topCsDateSelect"' not in html
+    assert 'id="vulnDateMode"' not in html
+    assert 'id="vulnDatePresets"' not in html
+    assert 'id="topVulnDateSelect"' not in html
 
     match = re.search(r"const DATA = (\{.*?\});\n", html)
     assert match is not None

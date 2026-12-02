@@ -504,29 +504,6 @@
             </div>
             <span id="csCount" class="text-[11px] font-semibold tabular-nums pl-1" style="color: var(--text-secondary);"></span>
           </div>
-          <!-- Code Scanning Report Date / Opened Range Row -->
-          <div class="px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2.5 text-[11px]" style="background-color: var(--bg-canvas); border-color: var(--border);">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="font-semibold" style="color: var(--text-secondary);">Date:</span>
-              <select id="csDateMode" onchange="setCsDateMode(this.value)"
-                class="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer focus:outline-none"
-                style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
-                <option value="report_date" selected>Report Date (Full Day Snapshot)</option>
-                <option value="opened_range">Alert Opened Range</option>
-              </select>
-              <div id="csDatePresets" class="inline-flex items-center"></div>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <button type="button" id="csCalBtn" onclick="openCsToolbarCalendar(this)"
-                class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer transition hover:opacity-90"
-                style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
-                <svg class="w-3.5 h-3.5 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                <span id="csCalLabel">Report: Latest</span>
-                <span class="opacity-60">▾</span>
-              </button>
-              <button type="button" id="csDateClear" onclick="clearCsToolbarDate()" class="hidden px-2 py-1 rounded-lg text-[11px] font-semibold text-rose-600 hover:underline">Latest</button>
-            </div>
-          </div>
           <!-- Code Scanning Date Context Banner -->
           <div id="csDateBanner" class="hidden px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 text-[11px]"
             style="background-color: var(--bg-active); border-color: var(--border); color: var(--text-active);"></div>
@@ -577,29 +554,6 @@
               <div id="vulnFilterPills" class="flex flex-wrap items-center gap-1.5"></div>
             </div>
             <span id="vulnCount" class="text-[11px] font-semibold tabular-nums pl-1" style="color: var(--text-secondary);"></span>
-          </div>
-          <!-- Vulnerabilities Report Date / Published Range Row -->
-          <div class="px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2.5 text-[11px]" style="background-color: var(--bg-canvas); border-color: var(--border);">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="font-semibold" style="color: var(--text-secondary);">Date:</span>
-              <select id="vulnDateMode" onchange="setVulnDateMode(this.value)"
-                class="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer focus:outline-none"
-                style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
-                <option value="report_date" selected>Report Date (Full Day Snapshot)</option>
-                <option value="published_range">CVE Published Range</option>
-              </select>
-              <div id="vulnDatePresets" class="inline-flex items-center"></div>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <button type="button" id="vulnCalBtn" onclick="openVulnToolbarCalendar(this)"
-                class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer transition hover:opacity-90"
-                style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
-                <svg class="w-3.5 h-3.5 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                <span id="vulnCalLabel">Report: Latest</span>
-                <span class="opacity-60">▾</span>
-              </button>
-              <button type="button" id="vulnDateClear" onclick="clearVulnToolbarDate()" class="hidden px-2 py-1 rounded-lg text-[11px] font-semibold text-rose-600 hover:underline">Latest</button>
-            </div>
           </div>
           <!-- Vulnerabilities Date Context Banner -->
           <div id="vulnDateBanner" class="hidden px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 text-[11px]"
@@ -1915,52 +1869,36 @@
           ${DATA.sheetUrl ? `<a href="${esc(DATA.sheetUrl)}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 transition" style="background-color:var(--accent);">Export Sheet ↗</a>` : ''}`;
       } else if (st.task === 'code_scanning') {
         const csDt = getCsActiveReportDate();
-        const latDt = getCsLatestDate();
         const openN = getCsAlertsAsOf(csDt).length;
-        const csM = getCsMilestones();
-        const hasCur = csM.some(m => m.date === csDt);
-        const csOpts = [
-          ...(hasCur ? [] : [{ date: csDt, tag: `${openN} open` }]),
-          ...csM
-        ].map(m => `<option value="${esc(m.date)}" ${m.date === csDt ? 'selected' : ''}>${esc(m.date)}${m.date === latDt ? ' · Latest' : ''} (${esc(m.tag)})</option>`).join('');
         const badgeTxt = st.csDateMode === 'exact_day'
           ? `${getCsEventsOnDay(csDt).length} events · ${openN} open`
           : `${openN} open · CodeQL`;
         L.innerHTML = `<h1 class="text-base font-bold tracking-tight" style="color:var(--text-primary);">Code Scanning Alerts</h1>
           <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold pill-med">${badgeTxt}</span>`;
         R.innerHTML = `${searchBox}
-          <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold" style="background-color:var(--bg-active); color:var(--text-active); border:1px solid var(--accent);">
-            <span class="text-[11px] opacity-80">Report Date:</span>
-            <select id="topCsDateSelect" onchange="setCsReportDate(this.value, 'report_date')" class="bg-transparent font-mono text-xs font-semibold cursor-pointer focus:outline-none pr-1" style="color:var(--text-active);">${csOpts}</select>
-            <button type="button" id="csSnapCalBtn" onclick="openCalPopover('cs_snap', this, true)" title="Open visual calendar picker" class="pl-1.5 border-l opacity-80 hover:opacity-100" style="border-color:var(--accent);">
-              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            </button>
-          </div>
+          <button type="button" id="csSnapCalBtn" onclick="openCalPopover('cs_snap', this, true)" title="Pick report date from calendar"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-semibold transition hover:opacity-90"
+            style="background-color:var(--bg-subtle); color:var(--text-primary); border:1px solid var(--border);">
+            <svg class="w-3.5 h-3.5 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            <span>${esc(fmtPrettyIso(csDt))}</span>
+          </button>
           <button type="button" onclick="copyCsSummary(this)" class="px-3 py-1.5 rounded-xl text-xs font-semibold transition" style="background-color:var(--bg-subtle); color:var(--text-primary); border:1px solid var(--border);">Copy Report</button>
           <a href="https://github.com/GoogleCloudPlatform/cluster-toolkit/security/code-scanning" target="_blank" rel="noopener noreferrer" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 transition" style="background-color:var(--accent);">GitHub CodeQL ↗</a>`;
       } else if (st.task === 'vulnerabilities') {
         const vDt = getVulnActiveReportDate();
-        const latDt = getVulnLatestDate();
         const openN = getVulnIndexedAsOf(vDt).length;
-        const vM = getVulnMilestones();
-        const hasCur = vM.some(m => m.date === vDt);
-        const vOpts = [
-          ...(hasCur ? [] : [{ date: vDt, tag: `${openN} CVEs` }]),
-          ...vM
-        ].map(m => `<option value="${esc(m.date)}" ${m.date === vDt ? 'selected' : ''}>${esc(m.date)}${m.date === latDt ? ' · Latest' : ''} (${esc(m.tag)})</option>`).join('');
         const badgeTxt = st.vulnDateMode === 'exact_day'
           ? `${getVulnIndexedOnDay(vDt).length} new · ${openN} open`
           : `${openN} CVEs`;
         L.innerHTML = `<h1 class="text-base font-bold tracking-tight" style="color:var(--text-primary);">Security Vulnerabilities</h1>
           <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold pill-high">${badgeTxt}</span>`;
         R.innerHTML = `${searchBox}
-          <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold" style="background-color:var(--bg-active); color:var(--text-active); border:1px solid var(--accent);">
-            <span class="text-[11px] opacity-80">Report Date:</span>
-            <select id="topVulnDateSelect" onchange="setVulnReportDate(this.value, 'report_date')" class="bg-transparent font-mono text-xs font-semibold cursor-pointer focus:outline-none pr-1" style="color:var(--text-active);">${vOpts}</select>
-            <button type="button" id="vulnSnapCalBtn" onclick="openCalPopover('vuln_snap', this, true)" title="Open visual calendar picker" class="pl-1.5 border-l opacity-80 hover:opacity-100" style="border-color:var(--accent);">
-              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            </button>
-          </div>
+          <button type="button" id="vulnSnapCalBtn" onclick="openCalPopover('vuln_snap', this, true)" title="Pick report date from calendar"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-semibold transition hover:opacity-90"
+            style="background-color:var(--bg-subtle); color:var(--text-primary); border:1px solid var(--border);">
+            <svg class="w-3.5 h-3.5 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            <span>${esc(fmtPrettyIso(vDt))}</span>
+          </button>
           <button type="button" onclick="copyVulnSummary(this)" class="px-3 py-1.5 rounded-xl text-xs font-semibold transition" style="background-color:var(--bg-subtle); color:var(--text-primary); border:1px solid var(--border);">Copy Report</button>
           <a href="https://github.com/GoogleCloudPlatform/cluster-toolkit/security/dependabot" target="_blank" rel="noopener noreferrer" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 transition" style="background-color:var(--accent);">GitHub Dependabot ↗</a>`;
       }
@@ -3535,39 +3473,8 @@
       else clearCalRange('cs');
     }
     function renderCsDatePresets() {
-      const modeEl = document.getElementById('csDateMode');
-      const uiMode = st.csDateMode === 'opened_range' ? 'opened_range' : 'report_date';
-      if (modeEl && modeEl.value !== uiMode) modeEl.value = uiMode;
-      const host = document.getElementById('csDatePresets');
-      if (!host) return;
       const milestones = getCsMilestones();
-      if (st.csDateMode === 'report_date' || st.csDateMode === 'exact_day') {
-        const activeDt = getCsActiveReportDate();
-        const latDt = getCsLatestDate();
-        const hasCur = milestones.some(m => m.date === activeDt);
-        const list = hasCur ? milestones : [{ date: activeDt, tag: `${getCsAlertsAsOf(activeDt).length} open` }, ...milestones];
-        host.innerHTML = `<select id="csDateDropdown" onchange="setCsReportDate(this.value, 'report_date')"
-          class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold font-mono cursor-pointer focus:outline-none"
-          style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
-          ${list.map(it => `<option value="${esc(it.date)}" ${it.date === activeDt ? 'selected' : ''}>${esc(it.date)}${it.date === latDt ? ' · Latest' : ''} (${esc(it.tag)})</option>`).join('')}
-        </select>`;
-      } else {
-        const items = [['all', 'All Opened Dates'], ['30d', 'Last 30 Days'], ['90d', 'Last 90 Days'], ['365d', 'Last 1 Year']];
-        if (st.csDatePreset === 'custom') {
-          const cLbl = (st.csDateFrom && st.csDateTo && st.csDateFrom !== st.csDateTo)
-            ? `Custom: ${fmtPrettyIso(st.csDateFrom)} → ${fmtPrettyIso(st.csDateTo)}`
-            : `Custom: ${fmtPrettyIso(st.csDateFrom || st.csDateTo)}`;
-          items.push(['custom', cLbl]);
-        }
-        host.innerHTML = `<select id="csDateDropdown" onchange="if(this.value!=='custom') setCsDatePreset(this.value)"
-          class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold font-mono cursor-pointer focus:outline-none"
-          style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
-          ${items.map(([k, l]) => `<option value="${k}" ${st.csDatePreset === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}
-        </select>`;
-      }
-      updateCalButton('cs');
-
-      // Render clear Date Context Banner explaining what was open / changed on the selected date
+      // Render clear Date Context Banner when viewing a historical date
       const ban = document.getElementById('csDateBanner');
       if (ban) {
         const activeDt = getCsActiveReportDate();
@@ -3926,39 +3833,8 @@
       else clearCalRange('vuln');
     }
     function renderVulnDatePresets() {
-      const modeEl = document.getElementById('vulnDateMode');
-      const uiMode = st.vulnDateMode === 'published_range' ? 'published_range' : 'report_date';
-      if (modeEl && modeEl.value !== uiMode) modeEl.value = uiMode;
-      const host = document.getElementById('vulnDatePresets');
-      if (!host) return;
       const milestones = getVulnMilestones();
-      if (st.vulnDateMode === 'report_date' || st.vulnDateMode === 'exact_day') {
-        const activeDt = getVulnActiveReportDate();
-        const latDt = getVulnLatestDate();
-        const hasCur = milestones.some(m => m.date === activeDt);
-        const list = hasCur ? milestones : [{ date: activeDt, tag: `${getVulnIndexedAsOf(activeDt).length} CVEs` }, ...milestones];
-        host.innerHTML = `<select id="vulnDateDropdown" onchange="setVulnReportDate(this.value, 'report_date')"
-          class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold font-mono cursor-pointer focus:outline-none"
-          style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
-          ${list.map(it => `<option value="${esc(it.date)}" ${it.date === activeDt ? 'selected' : ''}>${esc(it.date)}${it.date === latDt ? ' · Latest' : ''} (${esc(it.tag)})</option>`).join('')}
-        </select>`;
-      } else {
-        const items = [['all', 'All Published Dates'], ['30d', 'Last 30 Days'], ['90d', 'Last 90 Days'], ['365d', 'Last 1 Year']];
-        if (st.vulnDatePreset === 'custom') {
-          const vLbl = (st.vulnDateFrom && st.vulnDateTo && st.vulnDateFrom !== st.vulnDateTo)
-            ? `Custom: ${fmtPrettyIso(st.vulnDateFrom)} → ${fmtPrettyIso(st.vulnDateTo)}`
-            : `Custom: ${fmtPrettyIso(st.vulnDateFrom || st.vulnDateTo)}`;
-          items.push(['custom', vLbl]);
-        }
-        host.innerHTML = `<select id="vulnDateDropdown" onchange="if(this.value!=='custom') setVulnDatePreset(this.value)"
-          class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold font-mono cursor-pointer focus:outline-none"
-          style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
-          ${items.map(([k, l]) => `<option value="${k}" ${st.vulnDatePreset === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}
-        </select>`;
-      }
-      updateCalButton('vuln');
-
-      // Render clear Date Context Banner explaining what was open / published on the selected date
+      // Render clear Date Context Banner when viewing a historical date
       const ban = document.getElementById('vulnDateBanner');
       if (ban) {
         const activeDt = getVulnActiveReportDate();
