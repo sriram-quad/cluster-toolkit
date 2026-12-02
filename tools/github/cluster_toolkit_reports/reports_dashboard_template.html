@@ -381,32 +381,6 @@
                 <span class="text-[10.5px] ml-auto px-2 py-0.5 rounded-md font-medium pill-slate">Showing PRs ≥ 5 days old</span>
               </div>
             </div>
-            <!-- Standardized Date Dropdown Filter Row -->
-            <div class="px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2.5 text-[11px]" style="background-color: var(--bg-canvas); border-color: var(--border);">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="font-semibold" style="color: var(--text-secondary);">Date:</span>
-                <select id="prDateField" onchange="setPrDateField(this.value)"
-                  class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer focus:outline-none"
-                  style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
-                  <option value="report_date" selected>Report Date (Daily Snapshot)</option>
-                  <option value="last_action">PR Last Activity</option>
-                </select>
-                <div id="prDatePresets" class="inline-flex items-center"></div>
-              </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <button type="button" id="prCalBtn" onclick="openPrToolbarCalendar(this)"
-                  class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer transition hover:opacity-90"
-                  style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
-                  <svg class="w-3.5 h-3.5 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                  <span id="prCalLabel">Calendar</span>
-                  <span class="opacity-60">▾</span>
-                </button>
-                <button type="button" id="prDateClearBtn" onclick="clearPrToolbarDate()" class="hidden px-2 py-1 rounded-lg text-[11px] font-semibold text-rose-600 hover:underline">Reset</button>
-              </div>
-            </div>
-            <!-- Smart Snapshot Hint Banner -->
-            <div id="prDateSnapHint" class="hidden px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 text-[11px]"
-              style="background-color: var(--bg-active); border-color: var(--border); color: var(--text-active);"></div>
             <div class="overflow-x-auto max-h-[600px] scrollbar-thin">
               <table class="w-full text-left border-collapse">
                 <thead class="sticky top-0 z-10">
@@ -1927,21 +1901,15 @@
         const sn = curSnap();
         const eligCount = getEligiblePrRows(sn).length;
         const inChat = st.prTab === 'chat';
-        const snapOpts = SNAPS.map((s, i) => ({ s, i })).reverse().map(({ s, i }) => {
-          const isLat = i === SNAPS.length - 1;
-          const cnt = getEligiblePrRows(s).length;
-          return `<option value="${i}" ${i === st.snapIdx ? 'selected' : ''}>${esc(fmtPrettyIso(s.date))} (${esc(s.day_name || '')})${isLat ? ' · Latest' : ''} — ${cnt} PRs</option>`;
-        }).join('');
         L.innerHTML = `<h1 class="text-base font-bold tracking-tight" style="color:var(--text-primary);">${inChat ? 'External PRs · Daily Chat Alert' : 'External PRs'}</h1>
           <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold pill-blue">${eligCount} PRs (5d+)</span>`;
         R.innerHTML = `${inChat ? '' : searchBox}
-          <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold" style="background-color:var(--bg-active); color:var(--text-active); border:1px solid var(--accent);">
-            <span class="text-[11px] opacity-80">Report Date:</span>
-            <select id="topSnapSelect" onchange="onPrDateChange(this.value)" class="bg-transparent font-mono text-xs font-semibold cursor-pointer focus:outline-none pr-1" style="color:var(--text-active);">${snapOpts}</select>
-            <button type="button" id="snapCalBtn" onclick="openCalPopover('snap', this)" title="Open visual calendar picker" class="pl-1.5 border-l opacity-80 hover:opacity-100" style="border-color:var(--accent);">
-              <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-            </button>
-          </div>
+          <button type="button" id="snapCalBtn" onclick="openCalPopover('snap', this)" title="Pick report date from calendar"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-semibold transition hover:opacity-90"
+            style="background-color:var(--bg-subtle); color:var(--text-primary); border:1px solid var(--border);">
+            <svg class="w-3.5 h-3.5 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            <span>${esc(fmtPrettyIso(sn.date))}</span>
+          </button>
           <button type="button" onclick="togglePrChatAlert()" class="px-3 py-1.5 rounded-xl text-xs font-semibold transition hover:opacity-90"
             style="${inChat ? 'background-color:var(--bg-active); color:var(--text-active); border:1px solid var(--accent);' : 'background-color:var(--bg-subtle); color:var(--text-primary); border:1px solid var(--border);'}">${inChat ? '← Back to PR Table' : 'Daily Chat Alert'}</button>
           ${DATA.sheetUrl ? `<a href="${esc(DATA.sheetUrl)}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 transition" style="background-color:var(--accent);">Export Sheet ↗</a>` : ''}`;
@@ -2196,37 +2164,6 @@
       renderPrView();
     }
     function renderPrDatePresets() {
-      const fldEl = document.getElementById('prDateField');
-      if (fldEl && fldEl.value !== st.prDateField) fldEl.value = st.prDateField;
-
-      const host = document.getElementById('prDatePresets');
-      if (host) {
-        if (st.prDateField === 'report_date') {
-          const opts = SNAPS.map((s, i) => ({ s, i })).reverse().map(({ s, i }) => {
-            const isLat = i === SNAPS.length - 1;
-            const cnt = getEligiblePrRows(s).length;
-            return `<option value="${i}" ${i === st.snapIdx ? 'selected' : ''}>${esc(fmtPrettyIso(s.date))} (${esc(s.day_name || '')})${isLat ? ' · Latest' : ''} — ${cnt} PRs</option>`;
-          }).join('');
-          host.innerHTML = `<select id="prDateDropdown" onchange="onPrDateChange(this.value)"
-            class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold font-mono cursor-pointer focus:outline-none"
-            style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">${opts}</select>`;
-        } else {
-          const items = [['all', 'All Activity Dates'], ['7d', 'Last 7 Days'], ['14d', 'Last 14 Days'], ['30d', 'Last 30 Days']];
-          if (st.prDatePreset === 'custom') {
-            const customLbl = (st.prDateFrom && st.prDateTo && st.prDateFrom !== st.prDateTo)
-              ? `Custom: ${fmtPrettyIso(st.prDateFrom)} → ${fmtPrettyIso(st.prDateTo)}`
-              : `Custom: ${fmtPrettyIso(st.prDateFrom || st.prDateTo)}`;
-            items.push(['custom', customLbl]);
-          }
-          host.innerHTML = `<select id="prDateDropdown" onchange="if(this.value!=='custom') setPrDatePreset(this.value)"
-            class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold font-mono cursor-pointer focus:outline-none"
-            style="background-color: var(--bg-surface); color: var(--text-primary); border: 1px solid var(--border);">
-            ${items.map(([k, l]) => `<option value="${k}" ${st.prDatePreset === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}
-          </select>`;
-        }
-      }
-      updateCalButton('pr');
-
       // Render top snapshot notice (e.g. if user picked an untracked calendar date)
       const noticeEl = document.getElementById('prSnapNotice');
       if (noticeEl) {
@@ -2235,33 +2172,6 @@
           noticeEl.innerHTML = `<span>📅 ${esc(st.snapNotice)}</span><button type="button" onclick="dismissSnapNotice()" class="font-semibold hover:underline">Dismiss ✕</button>`;
         } else {
           noticeEl.classList.add('hidden');
-        }
-      }
-
-      // Render smart hint when filtering by PR Last Activity
-      const hintEl = document.getElementById('prDateSnapHint');
-      if (hintEl) {
-        if (st.prDateField !== 'report_date' && (st.prDateFrom || st.prDateTo)) {
-          const singleIso = (st.prDateFrom && st.prDateTo && st.prDateFrom === st.prDateTo) ? st.prDateFrom : '';
-          const matchIdx = singleIso ? SNAPS.findIndex(s => s.date === singleIso) : -1;
-          if (matchIdx >= 0 && matchIdx !== st.snapIdx) {
-            const mSnap = SNAPS[matchIdx];
-            hintEl.classList.remove('hidden');
-            hintEl.innerHTML = `<span>Filtering PRs inside the <strong>${esc(fmtPrettyIso(curSnap().date))}</strong> report by <strong>Last Activity = ${esc(fmtPrettyIso(singleIso))}</strong>. Want the full <strong>${esc(fmtPrettyIso(singleIso))}</strong> daily report (${getEligiblePrRows(mSnap).length} PRs)?</span>
-              <div class="flex items-center gap-2 shrink-0">
-                <button type="button" onclick="st.prDateField='report_date'; onPrDateChange(${matchIdx})" class="px-3 py-1 rounded-lg font-semibold text-white transition" style="background-color:var(--accent);">Load Full ${esc(fmtPrettyIso(singleIso))} Report →</button>
-                <button type="button" onclick="clearCalRange('pr')" class="font-semibold hover:underline">Reset Filter</button>
-              </div>`;
-          } else {
-            const rng = (st.prDateFrom && st.prDateTo && st.prDateFrom !== st.prDateTo)
-              ? `${fmtPrettyIso(st.prDateFrom)} → ${fmtPrettyIso(st.prDateTo)}`
-              : fmtPrettyIso(st.prDateFrom || st.prDateTo);
-            hintEl.classList.remove('hidden');
-            hintEl.innerHTML = `<span>Filtering PRs inside the <strong>${esc(fmtPrettyIso(curSnap().date))}</strong> report where <strong>Last Activity</strong> is <strong>${esc(rng)}</strong>.</span>
-              <button type="button" onclick="clearCalRange('pr')" class="font-semibold hover:underline shrink-0">Reset Filter</button>`;
-          }
-        } else {
-          hintEl.classList.add('hidden');
         }
       }
     }

@@ -1275,7 +1275,7 @@ def make_rels_xml(links: list[tuple[str, str]]) -> str | None:
 
 
 def build_snapshot_sheet(snap: dict, selected: bool = False) -> tuple[str, str | None]:
-    """[REPORT GEN] Build 19-column styled PR worksheet with frozen header & AutoFilter."""
+    """[REPORT GEN] Build 13-column styled PR worksheet with frozen header & AutoFilter."""
     rows = snap.get("rows", [])
     repo = snap.get("repo", DEFAULT_REPO)
     date_str = snap.get("date", "")
@@ -1285,23 +1285,17 @@ def build_snapshot_sheet(snap: dict, selected: bool = False) -> tuple[str, str |
 
     headers = [
         ("PR ID", 10),
-        ("Daily Change", 16),
         ("Title", 48),
         ("Author", 18),
         ("Contributor Type", 16),
-        ("Base Branch", 13),
         ("Created On", 15),
         ("Last Action Taken On", 22),
-        ("Days Open", 11),
-        ("Days Inactive", 13),
-        ("Commits / Diff", 22),
         ("Merge / CI State", 22),
         ("Action Category", 25),
         ("Next Action Owner", 28),
         ("Approved By", 24),
         ("Changes / Comments By", 26),
         ("Pending Reviewers", 26),
-        ("Conflicts", 11),
         ("Detailed Status", 68),
     ]
     num_cols = len(headers)
@@ -1346,13 +1340,10 @@ def build_snapshot_sheet(snap: dict, selected: bool = False) -> tuple[str, str |
         s_txt = STYLE_TEXT_ALT if alt else STYLE_TEXT
         s_wrap = STYLE_TEXT_WRAP_ALT if alt else STYLE_TEXT_WRAP
         s_ctr = STYLE_CENTER_ALT if alt else STYLE_CENTER
-        s_int = STYLE_INT_ALT if alt else STYLE_INT
         s_lnk = STYLE_LINK_ALT if alt else STYLE_LINK
 
-        chg = item.get("daily_change", "Unchanged")
         mci = item.get("merge_ci_state", "-")
         cat = item.get("category", "Awaiting Review")
-        conf = item.get("conflicts", "No")
 
         url = item.get("url", "")
         if url:
@@ -1369,23 +1360,17 @@ def build_snapshot_sheet(snap: dict, selected: bool = False) -> tuple[str, str |
 
         vals = [
             (item.get("pr_id", ""), s_lnk),
-            (chg, CHANGE_STYLE_MAP.get(chg, s_ctr)),
             (title_str, s_wrap),
             (item.get("author", ""), s_txt),
             (item.get("contributor_type", "External"), s_ctr),
-            (item.get("base_branch", "develop"), s_ctr),
             (item.get("created_on", ""), s_ctr),
             (item.get("last_action_on", ""), s_ctr),
-            (item.get("days_open", 0), s_int),
-            (item.get("days_inactive", 0), s_int),
-            (item.get("diff_summary", "-"), s_ctr),
             (mci, MERGE_CI_STYLE_MAP.get(mci, s_ctr)),
             (cat, CATEGORY_STYLE_MAP.get(cat, s_ctr)),
             (item.get("waiting_on", "-"), s_wrap),
             (item.get("approvals", "-"), s_wrap),
             (item.get("changes_requested", "-"), s_wrap),
             (item.get("pending_reviewers", "-"), s_wrap),
-            (conf, STYLE_BADGE_RED if conf == "Yes" else s_ctr),
             (status_txt, s_wrap),
         ]
         sheet_rows.append(
@@ -1579,7 +1564,6 @@ def build_all_combined_sheet(snapshots: list[dict]) -> tuple[str, str | None]:
         ("Day", 8),
         ("Source / Reporter", 32),
         ("PR ID", 10),
-        ("Daily Change", 16),
         ("Title", 46),
         ("Author", 18),
         ("Contributor Type", 16),
@@ -1587,7 +1571,6 @@ def build_all_combined_sheet(snapshots: list[dict]) -> tuple[str, str | None]:
         ("Last Action Taken On", 22),
         ("Action Category", 25),
         ("Next Action Owner", 28),
-        ("Conflicts", 11),
         ("Status", 66),
     ]
     num_cols = len(headers)
@@ -1636,9 +1619,7 @@ def build_all_combined_sheet(snapshots: list[dict]) -> tuple[str, str | None]:
         s_wrap = STYLE_TEXT_WRAP_ALT if alt else STYLE_TEXT_WRAP
         s_ctr = STYLE_CENTER_ALT if alt else STYLE_CENTER
         s_lnk = STYLE_LINK_ALT if alt else STYLE_LINK
-        chg = item.get("daily_change", "Unchanged")
         cat = item.get("category", "Awaiting Review")
-        conf = item.get("conflicts", "No")
 
         url = item.get("url", "")
         if url:
@@ -1655,7 +1636,6 @@ def build_all_combined_sheet(snapshots: list[dict]) -> tuple[str, str | None]:
             (snap.get("day_name", ""), s_ctr),
             (snap.get("source", ""), s_wrap),
             (item.get("pr_id", ""), s_lnk),
-            (chg, CHANGE_STYLE_MAP.get(chg, s_ctr)),
             (item.get("title", ""), s_wrap),
             (item.get("author", ""), s_txt),
             (item.get("contributor_type", "External"), s_ctr),
@@ -1663,7 +1643,6 @@ def build_all_combined_sheet(snapshots: list[dict]) -> tuple[str, str | None]:
             (item.get("last_action_on", ""), s_ctr),
             (cat, CATEGORY_STYLE_MAP.get(cat, s_ctr)),
             (item.get("waiting_on", "-"), s_wrap),
-            (conf, STYLE_BADGE_RED if conf == "Yes" else s_ctr),
             (status_txt, s_wrap),
         ]
         sheet_rows.append(
@@ -1707,14 +1686,8 @@ def build_summary_sheet(latest_snap: dict, all_snaps: list[dict]) -> str:
     total = len(rows)
     cat_counts = Counter(r.get("category", "") for r in rows)
     chg_counts = Counter(r.get("daily_change", "") for r in rows)
-    conflicts_count = sum(1 for r in rows if r.get("conflicts") == "Yes")
     ext_count = sum(1 for r in rows if r.get("contributor_type") == "External")
     partner_count = total - ext_count
-    avg_open = round(sum(r.get("days_open", 0) for r in rows) / total, 1) if total else 0
-    max_open = max((r.get("days_open", 0) for r in rows), default=0)
-    avg_inact = (
-        round(sum(r.get("days_inactive", 0) for r in rows) / total, 1) if total else 0
-    )
 
     kpis = [
         ("Total Open PRs in Repository", latest_snap.get("total_open_prs") or "-"),
@@ -1734,10 +1707,6 @@ def build_summary_sheet(latest_snap: dict, all_snaps: list[dict]) -> str:
             + cat_counts["Approved (Ready / Pending Merge)"],
         ),
         ("Changes Requested (Awaiting Author)", cat_counts["Changes Requested"]),
-        ("PRs with Merge Conflicts", conflicts_count),
-        ("Average Days Open", avg_open),
-        ("Oldest PR Age (Days)", max_open),
-        ("Average Days Since Last Action", avg_inact),
     ]
 
     reviewer_stats: dict[str, dict[str, list[str]]] = defaultdict(
@@ -1769,7 +1738,7 @@ def build_summary_sheet(latest_snap: dict, all_snaps: list[dict]) -> str:
             f"Executive Summary, Reviewer Queue & Daily Trend — {repo}",
             STYLE_TITLE,
         )
-        + "".join(xml_cell(f"{col_letter(c)}{r}", "", STYLE_TITLE) for c in range(2, 9))
+        + "".join(xml_cell(f"{col_letter(c)}{r}", "", STYLE_TITLE) for c in range(2, 8))
         + "</row>"
     )
     r += 1
@@ -1781,7 +1750,7 @@ def build_summary_sheet(latest_snap: dict, all_snaps: list[dict]) -> str:
             STYLE_SUBTITLE,
         )
         + "".join(
-            xml_cell(f"{col_letter(c)}{r}", "", STYLE_SUBTITLE) for c in range(2, 9)
+            xml_cell(f"{col_letter(c)}{r}", "", STYLE_SUBTITLE) for c in range(2, 8)
         )
         + "</row>"
     )
@@ -1847,7 +1816,6 @@ def build_summary_sheet(latest_snap: dict, all_snaps: list[dict]) -> str:
         "New PRs",
         "Updated PRs",
         "Resolved / Merged",
-        "Conflicts",
     ]
     sheet_rows.append(
         f'<row r="{r}" ht="26" customHeight="1">'
@@ -1868,7 +1836,6 @@ def build_summary_sheet(latest_snap: dict, all_snaps: list[dict]) -> str:
         new_n = sum(1 for x in srows if x.get("daily_change") == "New")
         upd_n = sum(1 for x in srows if x.get("daily_change") == "Status Updated")
         res_n = len(sn.get("resolved_since_prev", []))
-        conf_n = sum(1 for x in srows if x.get("conflicts") == "Yes")
         tvals = [
             (f"{sn.get('date', '')} ({sn.get('day_name', '')})", s_ctr),
             (len(srows), s_int),
@@ -1877,7 +1844,6 @@ def build_summary_sheet(latest_snap: dict, all_snaps: list[dict]) -> str:
             (new_n, s_int),
             (upd_n, s_int),
             (res_n, s_int),
-            (conf_n, STYLE_BADGE_RED if conf_n else s_int),
         ]
         sheet_rows.append(
             f'<row r="{r}" ht="23" customHeight="1">'
@@ -1898,12 +1864,11 @@ def build_summary_sheet(latest_snap: dict, all_snaps: list[dict]) -> str:
     <col min="5" max="5" width="28" customWidth="1"/>
     <col min="6" max="6" width="16" customWidth="1"/>
     <col min="7" max="7" width="18" customWidth="1"/>
-    <col min="8" max="8" width="14" customWidth="1"/>
   </cols>
   <sheetData>{"".join(sheet_rows)}</sheetData>
   <mergeCells count="2">
-    <mergeCell ref="A1:H1"/>
-    <mergeCell ref="A2:H2"/>
+    <mergeCell ref="A1:G1"/>
+    <mergeCell ref="A2:G2"/>
   </mergeCells>
 </worksheet>
 """

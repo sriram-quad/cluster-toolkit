@@ -271,6 +271,20 @@ def test_write_workbook_valid_openxml(tmp_path: Path):
         assert zf.testzip() is None
         for member in zf.namelist():
             ET.fromstring(zf.read(member))
+        latest_xml = zf.read("xl/worksheets/sheet1.xml").decode("utf-8")
+        combined_xml = zf.read("xl/worksheets/sheet4.xml").decode("utf-8")
+        for removed_col in (
+            "Daily Change",
+            "Base Branch",
+            "Days Open",
+            "Days Inactive",
+            "Commits / Diff",
+            "Conflicts",
+        ):
+            assert f">{removed_col}<" not in latest_xml
+            assert f">{removed_col}<" not in combined_xml
+        for kept_col in ("PR ID", "Title", "Author", "Detailed Status"):
+            assert f">{kept_col}<" in latest_xml
 
 
 def test_security_and_text_helpers():
@@ -432,6 +446,9 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert "Some checks were not successful" in html
     assert "Age / Idle" not in html
     assert "PR Lifecycle Progress" not in html
+    assert 'id="prDateField"' not in html
+    assert 'id="prDatePresets"' not in html
+    assert 'id="topSnapSelect"' not in html
 
     match = re.search(r"const DATA = (\{.*?\});\n", html)
     assert match is not None
