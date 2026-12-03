@@ -9,15 +9,13 @@ using only the Python 3 standard library (zero third-party dependencies).
 1. **Overview** — Cross-report KPIs and single-click navigation across PR triage,
    Code Scanning, and Security Vulnerabilities.
 2. **External PRs (5+ Days Old)** — Tracks open non-draft external PRs that are
-   5 days old or older with enhanced status descriptions, **automated Gemini
-   review gap detection & 4-gate diff verification** for author commits pushed
-   after `gemini-code-assist[bot]`'s last review, full paginated live CI check
-   runs (GitHub Actions, Google Cloud Build, Google CLA, and commit statuses),
-   standardized `YYYY-MM-DD` dates with a compact calendar picker, inline Daily
-   Chat Alert, streamlined 13-column multi-sheet Excel tracker (`.xlsx`), and a
-   6-tab **Deep PR Inspector** featuring Auto-Verify, all live CI tests, nested
-   inline code-review comments, conversation comments, Gemini Code Assist
-   suggestions, commits, and changed files.
+   5 days old or older with enhanced status descriptions, full paginated live CI
+   check runs (GitHub Actions, Google Cloud Build, Google CLA, and commit
+   statuses), standardized `YYYY-MM-DD` dates with a compact calendar picker,
+   inline Daily Chat Alert, streamlined 13-column multi-sheet Excel tracker
+   (`.xlsx`) with a one-click `Download Excel` button, and a 5-tab **Deep PR
+   Inspector** featuring Overview, all live CI tests, nested inline code-review
+   comments, conversation comments, commits, and changed files.
 3. **Code Scanning Alerts (CodeQL)** — Full historical alert reconstruction
    (open, fixed, and dismissed timestamps) with a compact calendar picker
    showing the exact alerts open on any chosen day.
@@ -29,11 +27,10 @@ using only the Python 3 standard library (zero third-party dependencies).
 
 - `GET /repos/{owner}/{repo}/pulls?state=open` — Open external PRs (5+ days old).
 - `GET /repos/{owner}/{repo}/pulls/{number}` — Merge/conflict state, branch, diff stats.
-- `GET /repos/{owner}/{repo}/pulls/{number}/reviews` — Human and Gemini bot reviews with immutable `commit_id`.
-- `GET /repos/{owner}/{repo}/pulls/{number}/comments` — Inline code-review threads and Gemini suggestions (`original_commit_id`).
+- `GET /repos/{owner}/{repo}/pulls/{number}/reviews` — Human and bot review history.
+- `GET /repos/{owner}/{repo}/pulls/{number}/comments` — Inline code-review comment threads.
 - `GET /repos/{owner}/{repo}/issues/{number}/comments` — PR conversation comments.
 - `GET /repos/{owner}/{repo}/pulls/{number}/commits` and `/files` — Commits and PR changed files.
-- `GET /repos/{owner}/{repo}/compare/{base}...{head}` and `/commits/{sha}` — Unreviewed author commit diffs for Gemini Auto-Verification (excluding 2-parent branch-sync merges).
 - `GET /repos/{owner}/{repo}/commits/{sha}/check-runs` and `/status` — Complete paginated CI check-run and commit-status test results.
 - `GET /repos/{owner}/{repo}/code-scanning/alerts` and `/analyses` — Full CodeQL alert lifecycle.
 - `GET /repos/{owner}/{repo}/dependency-graph/sbom` and `/security-advisories` — SBOM packages and repo advisories.
@@ -44,8 +41,8 @@ using only the Python 3 standard library (zero third-party dependencies).
 - `reports_dashboard.html` — Self-contained interactive HTML dashboard (Executive Light and Dark themes).
 - `stale_pr_master_tracker.xlsx` — Multi-sheet Excel workbook (`Latest Report` 13-column view, `Summary & Reviewer Queue`, `Day-over-Day Changes`, `All Days Combined`, plus rolling daily tabs).
 - `daily/stale_pr_report_YYYY-MM-DD.xlsx` — Standalone daily Excel report.
-- `daily/stale_pr_chat_alert_YYYY-MM-DD.txt` — Ready-to-post team chat summary.
-- `history/YYYY-MM-DD.json` and `reports_cache/*.json` — Daily snapshots, CI/comment details, `gemini_verify.json`, and security caches.
+- `daily/stale_pr_chat_alert_YYYY-MM-DD.txt` and `stale_pr_chat_alert_latest.txt` — Ready-to-post daily text report / team chat summary.
+- `history/YYYY-MM-DD.json` and `reports_cache/*.json` — Daily snapshots, CI/comment details, and security caches.
 
 ## Permissions Required
 
@@ -65,13 +62,15 @@ GitHub Actions only runs `on: schedule` (`cron: "30 11 * * 1-5"`, Monday–Frida
 
 1. The workflow triggers automatically every weekday (Mon–Fri) at `11:30 UTC`
    (`5:00 PM Asia/Kolkata`).
-2. It collects open 5d+ external PRs, runs **Gemini Auto-Verification** on any
-   new non-merge author commits unreviewed by `gemini-code-assist[bot]`, fetches
-   all paginated CI checks + CodeQL + SBOM/OSV CVEs, writes the GitHub Step
-   Summary, and uploads the HTML/Excel artifacts.
+2. It collects open 5d+ external PRs, builds the cleaned 13-column Excel tracker
+   and daily text report, fetches all paginated CI checks + CodeQL + SBOM/OSV
+   CVEs, writes the GitHub Step Summary, and uploads the HTML/Excel/report
+   artifacts.
 3. If `REPORTS_PAGES_REMOTE` and `REPORTS_PAGES_TOKEN` are configured in
    repository Settings → Secrets and variables → Actions, the workflow also
-   publishes the updated dashboard live to GitHub Pages automatically.
+   publishes the updated dashboard, Excel workbook (`stale_pr_master_tracker.xlsx`),
+   and daily report (`stale_pr_chat_alert_latest.txt`) live to GitHub Pages
+   automatically.
 
 ## Local Usage
 

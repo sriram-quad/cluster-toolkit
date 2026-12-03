@@ -18,11 +18,10 @@
 Combines four live/historical views into a single self-contained interactive
 HTML report (`reports_dashboard.html`) using only the Python 3 standard library:
   1. Overview — cross-report KPIs and quick launch cards.
-  2. External PRs (5+ Days Old) — multi-day snapshot history, automated Gemini
-     review gap detection & 4-gate diff verification, full paginated live CI
-     check runs, inline Daily Chat Alert, and a 6-tab Deep PR Inspector with
-     Auto-Verify, CI checks, commits, changed files, nested inline code-review
-     comments, conversation comments, and Gemini Code Assist suggestions.
+  2. External PRs (5+ Days Old) — multi-day snapshot history, full paginated
+     live CI check runs, inline Daily Chat Alert, direct Excel workbook export,
+     and a 5-tab Deep PR Inspector with Overview, CI checks, commits, changed
+     files, nested inline code-review comments, and conversation comments.
   3. Code Scanning — full historical CodeQL alert reconstruction (open, fixed,
      and dismissed timestamps) for any calendar report date.
   4. Security Vulnerabilities — dependency-graph SBOM scanned against OSV.dev
@@ -1072,6 +1071,7 @@ def build_reports_dashboard(
     output_dir: Path,
     repo: str = DEFAULT_REPO,
     sheet_url: str = "",
+    excel_url: str = "",
     refresh_live: bool = True,
     tz_name: str = DEFAULT_TZ,
     out_path: Path | None = None,
@@ -1165,6 +1165,7 @@ def build_reports_dashboard(
 
     payload = {
         "sheetUrl": sheet_url or os.environ.get("SHEET_SHARE_URL", ""),
+        "excelUrl": excel_url or os.environ.get("EXCEL_DOWNLOAD_URL", ""),
         "snapshots": snaps,
         "newestPrs": newest_prs,
         "prDetails": pr_details,
@@ -1181,18 +1182,21 @@ def build_reports_dashboard(
     out_html.parent.mkdir(parents=True, exist_ok=True)
     out_html.write_text(tpl.replace(PLACEHOLDER, safe_json, 1), encoding="utf-8")
 
-    if github_summary_path and gemini_verify:
-        active_nums = {str(r["number"]) for r in latest_rows if r.get("number")}
-        summary_subset = (
-            {k: v for k, v in gemini_verify.items() if k in active_nums}
-            if active_nums
-            else gemini_verify
-        )
-        md = gemini_auto_verify.build_step_summary_markdown(summary_subset, repo=repo)
-        if md:
-            github_summary_path.parent.mkdir(parents=True, exist_ok=True)
-            with github_summary_path.open("a", encoding="utf-8") as fh:
-                fh.write(md)
+    if github_summary_path:
+        snap_date = snaps[-1].get("date", "latest") if snaps else "latest"
+        cs_open = int((security.get("code_scanning") or {}).get("open_count") or 0)
+        vuln_open = int((security.get("vulnerabilities") or {}).get("total_open") or 0)
+        summary_lines = [
+            f"\n### Unified Cluster Toolkit Reports Summary ({snap_date})\n\n",
+            "| Report | Current Open Count |\n",
+            "| --- | ---: |\n",
+            f"| External PRs (5d+) | {len(latest_rows)} |\n",
+            f"| Code Scanning Alerts (CodeQL) | {cs_open} |\n",
+            f"| Security Vulnerabilities (SBOM + OSV) | {vuln_open} |\n",
+        ]
+        github_summary_path.parent.mkdir(parents=True, exist_ok=True)
+        with github_summary_path.open("a", encoding="utf-8") as fh:
+            fh.write("".join(summary_lines))
 
     return out_html
 
@@ -1215,6 +1219,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Optional external spreadsheet URL for the Export Sheet button",
     )
     parser.add_argument(
+        "--excel-url",
+        default=os.environ.get("EXCEL_DOWNLOAD_URL", ""),
+        help="Optional direct Excel (.xlsx) download URL for the Download Excel button",
+    )
+    parser.add_argument(
         "--timezone",
         default=DEFAULT_TZ,
         help="IANA timezone used for timestamps (default: Asia/Kolkata)",
@@ -1234,7 +1243,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--github-summary",
         type=Path,
         default=None,
-        help="Optional path (e.g. $GITHUB_STEP_SUMMARY) to append Gemini auto-verify markdown",
+        help="Optional path (e.g. $GITHUB_STEP_SUMMARY) to append unified report summary markdown",
     )
     return parser.parse_args(argv)
 
@@ -1246,6 +1255,7 @@ def main(argv: list[str] | None = None) -> int:
         output_dir=args.output_dir,
         repo=args.repo,
         sheet_url=args.sheet_url,
+        excel_url=args.excel_url,
         refresh_live=not args.no_refresh,
         tz_name=args.timezone,
         out_path=args.out,

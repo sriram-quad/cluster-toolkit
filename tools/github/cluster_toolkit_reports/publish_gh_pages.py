@@ -42,6 +42,7 @@ def stage_pages_directory(
     stage_dir: Path,
     reports_html: Path,
     master_xlsx: Path | None = None,
+    chat_report: Path | None = None,
 ) -> list[str]:
     """Copy built dashboard artifacts into a clean GitHub Pages staging folder."""
     stage_dir.mkdir(parents=True, exist_ok=True)
@@ -51,6 +52,9 @@ def stage_pages_directory(
     if master_xlsx and master_xlsx.exists():
         shutil.copyfile(master_xlsx, stage_dir / "stale_pr_master_tracker.xlsx")
         staged.append("stale_pr_master_tracker.xlsx")
+    if chat_report and chat_report.exists():
+        shutil.copyfile(chat_report, stage_dir / "stale_pr_chat_alert_latest.txt")
+        staged.append("stale_pr_chat_alert_latest.txt")
     return staged
 
 
@@ -65,10 +69,14 @@ def publish_reports_site(
     git_email: str = "cluster-toolkit-reports-bot@users.noreply.github.com",
 ) -> None:
     """Build (optional) and force-push an orphan GitHub Pages deployment branch."""
+    master_xlsx = output_dir / "stale_pr_master_tracker.xlsx"
+    chat_report = output_dir / "stale_pr_chat_alert_latest.txt"
+    excel_url = "./stale_pr_master_tracker.xlsx" if master_xlsx.exists() else ""
     reports_html = build_reports_dashboard(
         output_dir=output_dir,
         repo=repo,
         sheet_url=sheet_url,
+        excel_url=excel_url,
         refresh_live=refresh_live,
     )
     history_dir = output_dir / "history"
@@ -77,11 +85,10 @@ def publish_reports_site(
         for p in sorted(history_dir.glob("????-??-??.json"))
     ]
     latest_date = snaps[-1]["date"] if snaps else "latest"
-    master_xlsx = output_dir / "stale_pr_master_tracker.xlsx"
 
     with tempfile.TemporaryDirectory(prefix="ctk_reports_pages_") as tmp_dir:
         stage = Path(tmp_dir)
-        stage_pages_directory(stage, reports_html, master_xlsx)
+        stage_pages_directory(stage, reports_html, master_xlsx, chat_report)
 
         def git(*args: str) -> None:
             subprocess.run(

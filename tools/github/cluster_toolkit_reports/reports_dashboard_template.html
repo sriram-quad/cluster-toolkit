@@ -1579,10 +1579,17 @@
             style="background-color:var(--bg-subtle); color:var(--text-primary); border:1px solid var(--border);">
         </div>` : '';
 
+      const excelBtn = DATA.excelUrl
+        ? `<a href="${esc(DATA.excelUrl)}" download="stale_pr_master_tracker.xlsx" class="px-3 py-1.5 rounded-xl text-xs font-semibold transition hover:opacity-90" style="background-color:var(--bg-subtle); color:var(--text-primary); border:1px solid var(--border);">Download Excel ↓</a>`
+        : '';
+      const sheetBtn = DATA.sheetUrl
+        ? `<a href="${esc(DATA.sheetUrl)}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 transition" style="background-color:var(--accent);">Export Sheet ↗</a>`
+        : '';
+
       if (st.task === 'home') {
         L.innerHTML = `<h1 class="text-base font-bold tracking-tight" style="color:var(--text-primary);">Reports Overview</h1>`;
         R.innerHTML = `<span class="text-xs font-mono" style="color:var(--text-secondary);">Updated ${esc(fmtStdTimestamp(SEC.generated_at || curSnap().generated_at))}</span>
-          ${DATA.sheetUrl ? `<a href="${esc(DATA.sheetUrl)}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 transition" style="background-color:var(--accent);">Export Sheet ↗</a>` : ''}`;
+          ${excelBtn}${sheetBtn}`;
       } else if (st.task === 'stale_prs') {
         const sn = curSnap();
         const eligCount = getEligiblePrRows(sn).length;
@@ -1598,7 +1605,7 @@
           </button>
           <button type="button" onclick="togglePrChatAlert()" class="px-3 py-1.5 rounded-xl text-xs font-semibold transition hover:opacity-90"
             style="${inChat ? 'background-color:var(--bg-active); color:var(--text-active); border:1px solid var(--accent);' : 'background-color:var(--bg-subtle); color:var(--text-primary); border:1px solid var(--border);'}">${inChat ? '← Back to PR Table' : 'Daily Chat Alert'}</button>
-          ${DATA.sheetUrl ? `<a href="${esc(DATA.sheetUrl)}" target="_blank" rel="noopener noreferrer" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-white shadow-sm hover:opacity-95 transition" style="background-color:var(--accent);">Export Sheet ↗</a>` : ''}`;
+          ${excelBtn}${sheetBtn}`;
       } else if (st.task === 'code_scanning') {
         const csDt = getCsActiveReportDate();
         const openN = getCsAlertsAsOf(csDt).length;

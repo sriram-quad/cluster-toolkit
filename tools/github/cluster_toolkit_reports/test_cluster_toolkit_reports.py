@@ -431,7 +431,10 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
 
     summary_md = tmp_path / "step_summary.md"
     out_html = brd.build_reports_dashboard(
-        tmp_path, refresh_live=False, github_summary_path=summary_md
+        tmp_path,
+        excel_url="./stale_pr_master_tracker.xlsx",
+        refresh_live=False,
+        github_summary_path=summary_md,
     )
     html = out_html.read_text(encoding="utf-8")
     assert "<!DOCTYPE html>" in html
@@ -439,6 +442,7 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert brd.PLACEHOLDER not in html
     assert "Showing PRs ≥ 5 days old" in html
     assert "Enhanced PR Status Description" in html
+    assert "Download Excel ↓" in html
     assert "Gemini / Auto-Verify" not in html
     assert "Dashboard Auto-Verification Report" not in html
     assert "PR Checks (Live CI)" in html
@@ -459,21 +463,30 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert match is not None
     embedded = json.loads(match.group(1).replace("<\\/", "</"))
     assert len(embedded["snapshots"]) == 1
+    assert embedded["excelUrl"] == "./stale_pr_master_tracker.xlsx"
     assert embedded["security"]["code_scanning"]["open_count"] == 1
     assert len(embedded["security"]["code_scanning"]["all_alerts"]) == 2
     assert embedded["prDetails"]["6493"]["review_comments"][0]["path"] == "docs/ofe.md"
     assert embedded["geminiVerify"]["6493"]["verdict_code"] == "action_required"
-    assert "Gemini Bot Coverage & Dashboard Auto-Verification" in summary_md.read_text(
-        encoding="utf-8"
-    )
+    summary_text = summary_md.read_text(encoding="utf-8")
+    assert "Unified Cluster Toolkit Reports Summary" in summary_text
+    assert "Gemini Bot Coverage & Dashboard Auto-Verification" not in summary_text
 
     xlsx = tmp_path / "stale_pr_master_tracker.xlsx"
     xlsx.write_bytes(b"PK")
+    chat_txt = tmp_path / "stale_pr_chat_alert_latest.txt"
+    chat_txt.write_text("Daily report", encoding="utf-8")
     stage = tmp_path / "pages_stage"
-    staged = pages.stage_pages_directory(stage, out_html, xlsx)
-    assert staged == ["index.html", ".nojekyll", "stale_pr_master_tracker.xlsx"]
+    staged = pages.stage_pages_directory(stage, out_html, xlsx, chat_txt)
+    assert staged == [
+        "index.html",
+        ".nojekyll",
+        "stale_pr_master_tracker.xlsx",
+        "stale_pr_chat_alert_latest.txt",
+    ]
     assert (stage / "index.html").exists()
     assert (stage / ".nojekyll").exists()
+    assert (stage / "stale_pr_chat_alert_latest.txt").exists()
 
 
 def test_gemini_auto_verify_detects_unreviewed_and_excludes_merge_noise():

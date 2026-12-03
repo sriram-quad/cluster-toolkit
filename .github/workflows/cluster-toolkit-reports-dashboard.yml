@@ -41,7 +41,7 @@ on:
         default: false
         type: boolean
       refresh_security:
-        description: "Fetch live Code Scanning, Gemini Auto-Verify, and SBOM/OSV vulnerabilities"
+        description: "Fetch live Code Scanning, CI checks, and SBOM/OSV vulnerabilities"
         required: false
         default: true
         type: boolean
@@ -75,7 +75,7 @@ jobs:
         persist-credentials: false
 
     # [HISTORY & CACHE PERSISTENCE]
-    # Preserves daily PR snapshots and security/comment/auto-verify caches across
+    # Preserves daily PR snapshots and security/comment caches across
     # runs so historical date reconstruction and day-over-day diffs work automatically.
     - name: Restore report history and cache
       uses: actions/cache/restore@v4
@@ -108,8 +108,8 @@ jobs:
           --wait-on-ratelimit \
           "${EXTRA_ARGS[@]}"
 
-    # [STEP 2: UNIFIED HTML DASHBOARD + GEMINI AUTO-VERIFICATION + CODEQL + CVES]
-    - name: Build Unified Reports Dashboard with Gemini Auto-Verification
+    # [STEP 2: UNIFIED HTML DASHBOARD + LIVE CI + CODEQL + CVES]
+    - name: Build Unified Reports Dashboard
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         REPO_NAME: ${{ vars.CTK_REPORTS_TARGET_REPO || 'GoogleCloudPlatform/cluster-toolkit' }}
@@ -124,6 +124,7 @@ jobs:
           --repo "${REPO_NAME}" \
           --output-dir cluster_toolkit_reports \
           --sheet-url "${SHEET_SHARE_URL}" \
+          --excel-url "./stale_pr_master_tracker.xlsx" \
           --github-summary "${GITHUB_STEP_SUMMARY}" \
           "${EXTRA_ARGS[@]}"
 
