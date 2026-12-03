@@ -439,8 +439,8 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert brd.PLACEHOLDER not in html
     assert "Showing PRs ≥ 5 days old" in html
     assert "Enhanced PR Status Description" in html
-    assert "Gemini / Auto-Verify" in html
-    assert "Dashboard Auto-Verification Report" in html
+    assert "Gemini / Auto-Verify" not in html
+    assert "Dashboard Auto-Verification Report" not in html
     assert "PR Checks (Live CI)" in html
     assert "Some checks were not successful" in html
     assert "Age / Idle" not in html
