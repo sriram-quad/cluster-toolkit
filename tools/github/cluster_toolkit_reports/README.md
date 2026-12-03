@@ -1,6 +1,6 @@
 # Cluster Toolkit Unified Reports Dashboard
 
-Automates the daily (Monday–Sunday, 4:10 PM Asia/Kolkata / 10:40 UTC)
+Automates the weekday (Monday–Friday, 5:00 PM Asia/Kolkata / 11:30 UTC)
 **Cluster Toolkit Reports** suite for `GoogleCloudPlatform/cluster-toolkit`
 using only the Python 3 standard library (zero third-party dependencies).
 
@@ -53,17 +53,18 @@ using only the Python 3 standard library (zero third-party dependencies).
 | --- | --- | --- | --- |
 | GitHub Actions `GITHUB_TOKEN` | `contents: read`, `pull-requests: read`, `issues: read`, `checks: read`, `security-events: read` | Automatic | Strictly read-only access to PRs, comments, checks, SBOM, and CodeQL history |
 | Local CLI run | `GITHUB_TOKEN` (optional) | Optional | Raises API quota to 5,000 req/hr and enables Code Scanning reads |
-| Google Chat Alert | `GCHAT_WEBHOOK_URL` repo secret | Optional | Auto-posts the 4:10 PM summary into a Google Chat space |
+| Google Chat Alert | `GCHAT_WEBHOOK_URL` repo secret | Optional | Auto-posts the 5:00 PM summary into a Google Chat space |
 | Shared Sheet Link | `STALE_PR_SHEET_URL` repo variable | Optional | Adds an `Export Sheet` link button to the dashboard header |
-| Daily GitHub Pages Deploy | `REPORTS_PAGES_REMOTE` repo variable + `REPORTS_PAGES_TOKEN` repo secret | Optional | Auto-publishes the rebuilt `reports_dashboard.html` to a standalone GitHub Pages repo on every daily scheduled or manual run |
+| Daily GitHub Pages Deploy | `REPORTS_PAGES_REMOTE` repo variable + `REPORTS_PAGES_TOKEN` repo secret | Optional | Auto-publishes the rebuilt `reports_dashboard.html` to a standalone GitHub Pages repo on every scheduled or manual run |
 
 ## Daily GitHub Actions Triggering
 
-GitHub Actions only runs `on: schedule` (`cron: "40 10 * * *"`, daily 4:10 PM Asia/Kolkata)
-from the repository's **default branch** (`develop`). Once this PR is merged
-into the default branch:
+GitHub Actions only runs `on: schedule` (`cron: "30 11 * * 1-5"`, Monday–Friday
+5:00 PM Asia/Kolkata) from the repository's **default branch** (`develop` or
+`main`). Once merged into the default branch:
 
-1. The workflow triggers automatically every day at `10:40 UTC` (`4:10 PM Asia/Kolkata`).
+1. The workflow triggers automatically every weekday (Mon–Fri) at `11:30 UTC`
+   (`5:00 PM Asia/Kolkata`).
 2. It collects open 5d+ external PRs, runs **Gemini Auto-Verification** on any
    new non-merge author commits unreviewed by `gemini-code-assist[bot]`, fetches
    all paginated CI checks + CodeQL + SBOM/OSV CVEs, writes the GitHub Step

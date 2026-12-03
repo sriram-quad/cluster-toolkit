@@ -338,31 +338,42 @@ def fetch_security_snapshot(
     repo: str,
     gh_headers: dict[str, str],
     tz: ZoneInfo,
+    cached_security: dict | None = None,
 ) -> dict:
     """Fetch Code Scanning history, repo advisories, and SBOM/OSV CVEs."""
     now_local = dt.datetime.now(tz)
     now_date = now_local.date()
 
-    cs_main = http_json(
-        f"https://api.github.com/repos/{repo}/code-scanning/alerts?state=open&ref=refs/heads/main&per_page=100",
-        gh_headers,
-    )
-    cs_dev = http_json(
-        f"https://api.github.com/repos/{repo}/code-scanning/alerts?state=open&ref=refs/heads/develop&per_page=100",
-        gh_headers,
-    )
-    cs_fixed = http_json(
-        f"https://api.github.com/repos/{repo}/code-scanning/alerts?state=fixed&per_page=100",
-        gh_headers,
-    )
-    cs_dismissed = http_json(
-        f"https://api.github.com/repos/{repo}/code-scanning/alerts?state=dismissed&per_page=100",
-        gh_headers,
-    )
-    analyses = http_json(
-        f"https://api.github.com/repos/{repo}/code-scanning/analyses?per_page=10",
-        gh_headers,
-    )
+    cs_fallback: dict | None = None
+    try:
+        cs_main = http_json(
+            f"https://api.github.com/repos/{repo}/code-scanning/alerts?state=open&ref=refs/heads/main&per_page=100",
+            gh_headers,
+        )
+        cs_dev = http_json(
+            f"https://api.github.com/repos/{repo}/code-scanning/alerts?state=open&ref=refs/heads/develop&per_page=100",
+            gh_headers,
+        )
+        cs_fixed = http_json(
+            f"https://api.github.com/repos/{repo}/code-scanning/alerts?state=fixed&per_page=100",
+            gh_headers,
+        )
+        cs_dismissed = http_json(
+            f"https://api.github.com/repos/{repo}/code-scanning/alerts?state=dismissed&per_page=100",
+            gh_headers,
+        )
+        analyses = http_json(
+            f"https://api.github.com/repos/{repo}/code-scanning/analyses?per_page=10",
+            gh_headers,
+        )
+    except Exception as exc:  # pylint: disable=broad-except
+        print(
+            f"[warn] Code Scanning API unavailable ({exc}); keeping cached CodeQL alerts.",
+            file=sys.stderr,
+        )
+        cs_main, cs_dev, cs_fixed, cs_dismissed, analyses = [], [], [], [], []
+        if cached_security and cached_security.get("code_scanning"):
+            cs_fallback = cached_security["code_scanning"]
 
     main_nums = {a["number"] for a in cs_main}
     dev_nums = {a["number"] for a in cs_dev}
@@ -617,21 +628,24 @@ def fetch_security_snapshot(
         )
 
     latest_at = analyses[0].get("created_at", "") if analyses else ""
+    cs_section = cs_fallback or {
+        "open_count": len(open_cs),
+        "main_open_count": len(cs_main),
+        "develop_open_count": len(cs_dev),
+        "dismissed_count": sum(1 for r in all_cs if r["state"] == "dismissed"),
+        "fixed_count": sum(1 for r in all_cs if r["state"] == "fixed"),
+        "latest_analysis_at": (
+            latest_at[:16].replace("T", " ") + " UTC" if latest_at else ""
+        ),
+        "source": "GitHub Code Scanning API (CodeQL)",
+        "alerts": open_cs,
+        "all_alerts": all_cs,
+    }
     return {
         "repo": repo,
         "generated_at": fmt_std_ts(now_local),
         "generated_date": now_local.strftime("%Y-%m-%d"),
-        "code_scanning": {
-            "open_count": len(open_cs),
-            "main_open_count": len(cs_main),
-            "develop_open_count": len(cs_dev),
-            "dismissed_count": sum(1 for r in all_cs if r["state"] == "dismissed"),
-            "fixed_count": sum(1 for r in all_cs if r["state"] == "fixed"),
-            "latest_analysis_at": latest_at[:16].replace("T", " ") + " UTC" if latest_at else "",
-            "source": "GitHub Code Scanning API (CodeQL)",
-            "alerts": open_cs,
-            "all_alerts": all_cs,
-        },
+        "code_scanning": cs_section,
         "vulnerabilities": {
             "open_count": len(vuln_rows),
             "sbom_packages_scanned": len(unique_purls_set),
@@ -1113,7 +1127,9 @@ def build_reports_dashboard(
         if token:
             gh_headers["Authorization"] = f"Bearer {token}"
         try:
-            security = fetch_security_snapshot(repo, gh_headers, tz)
+            security = fetch_security_snapshot(
+                repo, gh_headers, tz, cached_security=security
+            )
             sec_cache.write_text(
                 json.dumps(security, indent=2, ensure_ascii=False),
                 encoding="utf-8",

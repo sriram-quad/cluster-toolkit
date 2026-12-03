@@ -29,8 +29,8 @@ Replaces manual weekday PR triage for GoogleCloudPlatform/cluster-toolkit by:
      self-contained interactive HTML dashboard (.html), a GitHub Actions Step
      Summary table, and a ready-to-post Google Chat alert (.txt) using 100%
      Python 3 standard library (zero third-party pip dependencies).
-  4. [AUTO SCHEDULE] Designed to execute unattended every day (Monday-Sunday) at
-     4:10 PM Asia/Kolkata (10:40 UTC) via `.github/workflows/cluster-toolkit-reports-dashboard.yml`
+  4. [AUTO SCHEDULE] Designed to execute unattended every weekday (Monday-Friday) at
+     5:00 PM Asia/Kolkata (11:30 UTC) via `.github/workflows/cluster-toolkit-reports-dashboard.yml`
      or a local background scheduler, with ETag HTTP caching, automatic retries,
      and optional GitHub rate-limit wait/resume.
 
@@ -1746,7 +1746,7 @@ def build_summary_sheet(latest_snap: dict, all_snaps: list[dict]) -> str:
         f'<row r="{r}" ht="22" customHeight="1">'
         + xml_cell(
             f"A{r}",
-            f"Latest Update: {gen_str}   |   Schedule: Daily 4:10 PM (UTC+05:30)   |   Days Tracked: {len(all_snaps)}",
+            f"Latest Update: {gen_str}   |   Schedule: Mon–Fri 5:00 PM (UTC+05:30)   |   Days Tracked: {len(all_snaps)}",
             STYLE_SUBTITLE,
         )
         + "".join(
@@ -1953,7 +1953,7 @@ def write_workbook(
 
 
 def build_chat_message(snap: dict) -> str:
-    """[REPORT GEN] Build team Google Chat alert matching the daily 4:10 PM format."""
+    """[REPORT GEN] Build team Google Chat alert matching the weekday 5:00 PM format."""
     rows = snap.get("rows", [])
     resolved = snap.get("resolved_since_prev", [])
     lines = [
@@ -2146,7 +2146,7 @@ def main() -> int:
         "day_name": day_name,
         "generated_at": generated_str,
         "generated_epoch": int(time.time()),
-        "source": "Automated GitHub Fetch (4:10 PM Bot)",
+        "source": "Automated GitHub Fetch (5:00 PM Bot)",
         "repo": args.repo,
         "total_open_prs": len(all_pulls),
         "resolved_since_prev": resolved,
