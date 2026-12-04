@@ -382,7 +382,41 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
                     "reviews": [],
                     "commits": [],
                     "files": [],
-                    "checks": {"passed": 1, "failed": 0, "pending": 0, "neutral": 0, "runs": []},
+                    "base_branch": "develop",
+                    "checks": {
+                        "total": 3,
+                        "passed": 1,
+                        "failed": 2,
+                        "pending": 0,
+                        "neutral": 0,
+                        "failed_names": [
+                            "Cloud Docs PR Reminder",
+                            "PR-validation (hpc-toolkit-dev)",
+                        ],
+                        "runs": [
+                            {
+                                "name": "Cloud Docs PR Reminder",
+                                "app": "GitHub Actions",
+                                "bucket": "failed",
+                                "status": "completed",
+                                "conclusion": "failure",
+                            },
+                            {
+                                "name": "PR-validation (hpc-toolkit-dev)",
+                                "app": "Google Cloud Build",
+                                "bucket": "failed",
+                                "status": "completed",
+                                "conclusion": "failure",
+                            },
+                            {
+                                "name": "pre-commit",
+                                "app": "GitHub Actions",
+                                "bucket": "passed",
+                                "status": "completed",
+                                "conclusion": "success",
+                            },
+                        ],
+                    },
                 }
             }
         ),
@@ -445,7 +479,11 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert "Download Excel ↓" in html
     assert "Gemini / Auto-Verify" not in html
     assert "Dashboard Auto-Verification Report" not in html
-    assert "PR Checks (Live CI)" in html
+    assert "Required Checks" in html
+    assert "PR Checks (Live CI)" not in html
+    assert 'id="prCiSeg"' not in html
+    assert 'id="toggleAllChecksBtn"' not in html
+    assert "CI Check Failures" not in html
     assert "Some checks were not successful" in html
     assert "Age / Idle" not in html
     assert "PR Lifecycle Progress" not in html
@@ -467,9 +505,17 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert embedded["security"]["code_scanning"]["open_count"] == 1
     assert len(embedded["security"]["code_scanning"]["all_alerts"]) == 2
     assert embedded["prDetails"]["6493"]["review_comments"][0]["path"] == "docs/ofe.md"
+    ck6493 = embedded["prDetails"]["6493"]["checks"]
+    assert ck6493["required_total"] == 2
+    assert ck6493["required_failed"] == 1
+    assert ck6493["required_failed_names"] == ["PR-validation (hpc-toolkit-dev)"]
+    assert ck6493["runs"][0]["name"] == "PR-validation (hpc-toolkit-dev)"
+    assert ck6493["runs"][0]["required"] is True
+    assert any(r["name"] == "Cloud Docs PR Reminder" and r["required"] is False for r in ck6493["runs"])
     assert embedded["geminiVerify"]["6493"]["verdict_code"] == "action_required"
     summary_text = summary_md.read_text(encoding="utf-8")
     assert "Unified Cluster Toolkit Reports Summary" in summary_text
+    assert "| Security Vulnerabilities (SBOM + OSV) | 1 |" in summary_text
     assert "Gemini Bot Coverage & Dashboard Auto-Verification" not in summary_text
 
     xlsx = tmp_path / "stale_pr_master_tracker.xlsx"

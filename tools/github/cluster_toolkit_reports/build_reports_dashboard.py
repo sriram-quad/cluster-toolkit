@@ -56,6 +56,26 @@ MIN_PR_AGE_DAYS = 5
 TEMPLATE_PATH = SCRIPT_DIR / "reports_dashboard_template.html"
 PLACEHOLDER = "__REPORTS_DATA_JSON__"
 
+DEFAULT_REQUIRED_CHECKS: dict[str, list[str]] = {
+    "develop": [
+        "cla/google",
+        "multi-approvers / multi-approvers",
+        "PR-validation (hpc-toolkit-dev)",
+        "pre-commit",
+        "pre-commit-highest-dependencies",
+        "PR-Go-1-26-build-test (hpc-toolkit-dev)",
+    ],
+    "main": [
+        "cla/google",
+        "multi-approvers / multi-approvers",
+        "PR-validation (hpc-toolkit-dev)",
+        "pre-commit",
+        "pre-commit-highest-dependencies",
+        "PR-Go-1-26-build-test (hpc-toolkit-dev)",
+        "pr-label-validation",
+    ],
+}
+
 
 def fmt_std_ts(now_local: dt.datetime) -> str:
     """Format a datetime into standardized YYYY-MM-DD HH:MM UTC+HH:MM format."""
@@ -838,6 +858,89 @@ def fetch_all_pr_checks(
     return checks
 
 
+def fetch_required_checks_map(
+    repo: str,
+    branches: set[str],
+    gh_headers: dict[str, str],
+    cached: dict[str, list[str]] | None = None,
+) -> dict[str, list[str]]:
+    """Fetch required status check contexts per target branch from GitHub Rulesets."""
+    result: dict[str, list[str]] = {
+        k: list(v) for k, v in (cached or DEFAULT_REQUIRED_CHECKS).items()
+    }
+    target_branches = {b.strip() for b in branches if b and b.strip()} | {
+        "develop",
+        "main",
+    }
+    for branch in sorted(target_branches):
+        encoded = urllib.parse.quote(branch, safe="")
+        try:
+            rules = http_json(
+                f"https://api.github.com/repos/{repo}/rules/branches/{encoded}",
+                gh_headers,
+            )
+        except Exception:  # pylint: disable=broad-except
+            continue
+        if not isinstance(rules, list):
+            continue
+        ctxs: list[str] = []
+        seen: set[str] = set()
+        for rule in rules:
+            if not isinstance(rule, dict) or rule.get("type") != "required_status_checks":
+                continue
+            params = rule.get("parameters") or {}
+            for item in params.get("required_status_checks") or []:
+                ctx = (item.get("context") or "").strip()
+                if ctx and ctx.lower() not in seen:
+                    seen.add(ctx.lower())
+                    ctxs.append(ctx)
+        if ctxs:
+            result[branch] = ctxs
+    return result
+
+
+def annotate_required_checks(
+    checks: dict, required_contexts: list[str] | set[str]
+) -> dict:
+    """Tag each check run with `required`, sort Required first, and summarize required failures."""
+    req_lower = {c.strip().lower() for c in required_contexts if c and c.strip()}
+    runs = checks.get("runs") or []
+    req_total = 0
+    req_failed = 0
+    req_passed = 0
+    req_pending = 0
+    req_failed_names: list[str] = []
+    for run in runs:
+        name = (run.get("name") or "").strip()
+        is_req = name.lower() in req_lower
+        run["required"] = is_req
+        if is_req:
+            req_total += 1
+            bkt = run.get("bucket")
+            if bkt == "failed":
+                req_failed += 1
+                req_failed_names.append(name)
+            elif bkt == "passed":
+                req_passed += 1
+            elif bkt == "pending":
+                req_pending += 1
+    b_ord = {"failed": 0, "pending": 1, "neutral": 2, "passed": 3}
+    runs.sort(
+        key=lambda x: (
+            b_ord.get(x.get("bucket", ""), 9),
+            0 if x.get("required") else 1,
+            (x.get("name") or "").lower(),
+        )
+    )
+    req_failed_names.sort()
+    checks["required_total"] = req_total
+    checks["required_failed"] = req_failed
+    checks["required_passed"] = req_passed
+    checks["required_pending"] = req_pending
+    checks["required_failed_names"] = req_failed_names
+    return checks
+
+
 def fetch_newest_and_deep_prs(
     repo: str,
     latest_snap_rows: list[dict],
@@ -1095,6 +1198,7 @@ def build_reports_dashboard(
     newest_cache = cache_dir / "newest_prs.json"
     deep_cache = cache_dir / "pr_deep_details.json"
     verify_cache = cache_dir / "gemini_verify.json"
+    req_checks_cache = cache_dir / "required_checks.json"
 
     security = (
         json.loads(sec_cache.read_text(encoding="utf-8"))
@@ -1115,6 +1219,11 @@ def build_reports_dashboard(
         json.loads(verify_cache.read_text(encoding="utf-8"))
         if verify_cache.exists()
         else {}
+    )
+    required_checks: dict[str, list[str]] = (
+        json.loads(req_checks_cache.read_text(encoding="utf-8"))
+        if req_checks_cache.exists()
+        else {k: list(v) for k, v in DEFAULT_REQUIRED_CHECKS.items()}
     )
 
     if refresh_live:
@@ -1162,10 +1271,36 @@ def build_reports_dashboard(
                 f"[warn] Live PR details fetch failed, using cache: {exc}",
                 file=sys.stderr,
             )
+        try:
+            branches = {
+                str(d.get("base_branch") or "develop") for d in pr_details.values()
+            } | {str(r.get("base_branch") or "develop") for r in latest_rows}
+            required_checks = fetch_required_checks_map(
+                repo, branches, gh_headers, cached=required_checks
+            )
+            req_checks_cache.write_text(
+                json.dumps(required_checks, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        except Exception as exc:  # pylint: disable=broad-except
+            print(
+                f"[warn] Required status checks fetch failed, using cache: {exc}",
+                file=sys.stderr,
+            )
+
+    default_req_list = (
+        required_checks.get("develop") or DEFAULT_REQUIRED_CHECKS["develop"]
+    )
+    for details in pr_details.values():
+        if isinstance(details, dict) and isinstance(details.get("checks"), dict):
+            base_br = str(details.get("base_branch") or "develop")
+            req_ctxs = required_checks.get(base_br) or default_req_list
+            annotate_required_checks(details["checks"], req_ctxs)
 
     payload = {
         "sheetUrl": sheet_url or os.environ.get("SHEET_SHARE_URL", ""),
         "excelUrl": excel_url or os.environ.get("EXCEL_DOWNLOAD_URL", ""),
+        "requiredChecks": required_checks,
         "snapshots": snaps,
         "newestPrs": newest_prs,
         "prDetails": pr_details,
@@ -1185,7 +1320,12 @@ def build_reports_dashboard(
     if github_summary_path:
         snap_date = snaps[-1].get("date", "latest") if snaps else "latest"
         cs_open = int((security.get("code_scanning") or {}).get("open_count") or 0)
-        vuln_open = int((security.get("vulnerabilities") or {}).get("total_open") or 0)
+        vuln_sec = security.get("vulnerabilities") or {}
+        vuln_open = int(
+            vuln_sec.get("open_count")
+            if vuln_sec.get("open_count") is not None
+            else (vuln_sec.get("total_open") or 0)
+        )
         summary_lines = [
             f"\n### Unified Cluster Toolkit Reports Summary ({snap_date})\n\n",
             "| Report | Current Open Count |\n",

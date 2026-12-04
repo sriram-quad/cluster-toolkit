@@ -325,28 +325,24 @@
         <!-- Snapshot Notice Banner (shown when picking a weekend/untracked calendar date) -->
         <div id="prSnapNotice" class="hidden px-4 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs"
           style="background-color: var(--bg-active); border-color: var(--accent); color: var(--text-active);"></div>
-        <!-- Row 1: 4 Bento KPIs -->
-        <div id="prKpis" class="grid grid-cols-2 lg:grid-cols-4 gap-5"></div>
+        <!-- Row 1: 3 Bento KPIs -->
+        <div id="prKpis" class="grid grid-cols-1 sm:grid-cols-3 gap-5"></div>
 
         <!-- Sub-View: PR Tracker -->
         <div id="prsub-tracker" class="space-y-5">
-          <!-- Sticky-Header Triage Table with Avatars, Enhanced Status & Live CI Checks -->
+          <!-- Sticky-Header Triage Table with Avatars, Enhanced Status & Required Checks -->
           <div class="bento-card overflow-hidden">
             <div class="px-5 py-3.5 border-b flex flex-col gap-3" style="border-color: var(--border);">
               <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div class="flex flex-wrap items-center gap-2">
                   <div id="prTypeSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
-                  <div id="prCiSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
                   <div id="prFilterPills" class="flex flex-wrap items-center gap-1.5"></div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
-                  <button type="button" id="toggleAllChecksBtn" onclick="toggleAllPrChecks()"
-                    class="px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition hover:opacity-90"
-                    style="background-color: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border);">Show All Checks ▾</button>
                   <select id="prSort" onchange="renderPrTable()"
                     class="px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer focus:outline-none"
                     style="background-color: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border);">
-                    <option value="priority">Sort: Priority (Conflicts / Failed CI)</option>
+                    <option value="priority">Sort: Priority (Conflicts / Required Failed)</option>
                     <option value="updated_first">Sort: Changed Today</option>
                     <option value="last_action_desc">Sort: Last Activity (Newest)</option>
                     <option value="number_asc">Sort: PR # (Ascending)</option>
@@ -384,7 +380,7 @@
                     <th class="py-3 px-5 w-28">PR</th>
                     <th class="py-3 px-3 min-w-[230px]">Title &amp; Author</th>
                     <th class="py-3 px-3 min-w-[280px]">Status &amp; Description</th>
-                    <th class="py-3 px-3 min-w-[230px]">PR Checks (Live CI)</th>
+                    <th class="py-3 px-3 min-w-[220px]">Required Checks</th>
                     <th class="py-3 px-3 w-48">Next Owner</th>
                     <th class="py-3 px-4 w-8 text-right"></th>
                   </tr>
@@ -661,6 +657,15 @@
     const DATA = __REPORTS_DATA_JSON__;
     const SNAPS = DATA.snapshots || [];
     const PR_DETAILS = DATA.prDetails || {};
+    const REQUIRED_CHECKS_MAP = DATA.requiredChecks || {};
+    const DEFAULT_REQUIRED_CHECKS = [
+      'cla/google',
+      'multi-approvers / multi-approvers',
+      'PR-validation (hpc-toolkit-dev)',
+      'pre-commit',
+      'pre-commit-highest-dependencies',
+      'PR-Go-1-26-build-test (hpc-toolkit-dev)'
+    ];
     const NEWEST_PRS = DATA.newestPrs || { rows: [] };
     const SEC = DATA.security || {};
     const CS = SEC.code_scanning || { alerts: [] };
@@ -674,7 +679,6 @@
       snapNotice: '',
       prTab: 'tracker',
       prType: 'all',
-      prCi: 'all',
       prKpi: 'all',
       prCat: 'all',
       prAuthor: 'all',
@@ -694,7 +698,6 @@
       drawerCheckBucket: 'all',
       drawerCheckApp: 'all',
       drawerCheckQuery: '',
-      expandedChecks: {},
       csState: 'open',
       csSev: 'all',
       csRule: 'all',
@@ -1509,15 +1512,35 @@
       return (snap.rows || []).filter(r => r.days_open == null || Number(r.days_open) >= MIN_PR_AGE_DAYS);
     }
 
+    function getRequiredCheckSet(baseBranch) {
+      const br = (baseBranch || 'develop').trim();
+      const ctxs = REQUIRED_CHECKS_MAP[br] || REQUIRED_CHECKS_MAP.develop || DEFAULT_REQUIRED_CHECKS;
+      return new Set(ctxs.map(c => String(c || '').trim().toLowerCase()).filter(Boolean));
+    }
+
     function getPrChecks(num, row = null) {
       const d = PR_DETAILS[String(num)] || {};
+      const reqSet = getRequiredCheckSet(d.base_branch || (row && row.base_branch) || 'develop');
       if (d.checks && (Array.isArray(d.checks.runs) && d.checks.runs.length || (d.checks.total || d.checks.passed || d.checks.failed || d.checks.pending))) {
         const ck = d.checks;
-        const runs = ck.runs || [];
+        const bucketRank = { failed: 0, pending: 1, neutral: 2, passed: 3 };
+        const runs = (ck.runs || []).map(x => ({
+          ...x,
+          required: Boolean(x.required || reqSet.has(String(x.name || '').trim().toLowerCase()))
+        })).sort((a, b) =>
+          (bucketRank[a.bucket] ?? 9) - (bucketRank[b.bucket] ?? 9)
+          || ((a.required ? 0 : 1) - (b.required ? 0 : 1))
+          || String(a.name || '').toLowerCase().localeCompare(String(b.name || '').toLowerCase())
+        );
         const total = ck.total != null ? ck.total : (runs.length || ((ck.passed || 0) + (ck.failed || 0) + (ck.pending || 0) + (ck.neutral || 0)));
         const failedNames = (ck.failed_names && ck.failed_names.length)
           ? ck.failed_names
           : runs.filter(x => x.bucket === 'failed').map(x => x.name);
+        const reqRuns = runs.filter(x => x.required);
+        const reqFailedRuns = reqRuns.filter(x => x.bucket === 'failed');
+        const reqFailedNames = reqFailedRuns.length
+          ? reqFailedRuns.map(x => x.name).sort((a, b) => a.localeCompare(b))
+          : (ck.required_failed_names || []).slice().sort((a, b) => a.localeCompare(b));
         return {
           total,
           passed: ck.passed || 0,
@@ -1525,31 +1548,37 @@
           pending: ck.pending || 0,
           neutral: ck.neutral || 0,
           failed_names: failedNames,
+          required_total: reqRuns.length || (ck.required_total || 0),
+          required_failed: reqRuns.length ? reqFailedRuns.length : (ck.required_failed || reqFailedNames.length),
+          required_passed: reqRuns.length ? reqRuns.filter(x => x.bucket === 'passed').length : (ck.required_passed || 0),
+          required_pending: reqRuns.length ? reqRuns.filter(x => x.bucket === 'pending').length : (ck.required_pending || 0),
+          required_failed_names: reqFailedNames,
           runs
         };
       }
       if (row && row.ci_summary && row.ci_summary.total > 0) {
-        return { ...row.ci_summary, runs: [] };
+        const reqFailedNames = (row.ci_summary.failed_names || []).filter(n => reqSet.has(String(n || '').trim().toLowerCase()));
+        return {
+          ...row.ci_summary,
+          required_total: reqFailedNames.length,
+          required_failed: reqFailedNames.length,
+          required_passed: 0,
+          required_pending: 0,
+          required_failed_names: reqFailedNames,
+          runs: []
+        };
       }
-      return { total: 0, passed: 0, failed: 0, pending: 0, neutral: 0, failed_names: [], runs: [] };
+      return {
+        total: 0, passed: 0, failed: 0, pending: 0, neutral: 0, failed_names: [],
+        required_total: 0, required_failed: 0, required_passed: 0, required_pending: 0, required_failed_names: [],
+        runs: []
+      };
     }
 
     function getEnhancedPrStatus(r) {
       let base = normalizeTextDates(r.status || '');
-      const ck = getPrChecks(r.number, r);
-      if (ck.total > 0 && !/ci checks:/i.test(base)) {
-        if (ck.failed > 0) {
-          const shown = ck.failed_names.slice(0, 3);
-          const extra = ck.failed - shown.length;
-          const names = shown.join(', ') + (extra > 0 ? ` +${extra} more` : '');
-          base += ` CI checks: ${ck.failed} failed${names ? ` (${names})` : ''}, ${ck.passed} passed, ${ck.pending} pending (${ck.total} total).`;
-        } else if (ck.pending > 0) {
-          base += ` CI checks: ${ck.passed} passed, ${ck.pending} pending (${ck.total} total, 0 failed).`;
-        } else {
-          base += ` CI checks: all ${ck.passed} checks passed (${ck.total} total).`;
-        }
-      }
-      return base.trim();
+      base = base.replace(/\s*CI checks:.*$/i, '').trim();
+      return base;
     }
 
     function initCounts() {
@@ -1682,7 +1711,6 @@
       const vCrit = vA.filter(v => v.severity === 'Critical').length;
       const vHi = vA.filter(v => v.severity === 'High').length;
       const prConf = prs.filter(r => r.conflicts === 'Yes' || r.category === 'Merge Conflicts').length;
-      const prCiFail = prs.filter(r => getPrChecks(r.number, r).failed > 0).length;
 
       document.getElementById('homeKpis').innerHTML = [
         bentoKpiHtml({
@@ -1703,7 +1731,7 @@
           color: '#e11d48', onclick: "selectTask('vulnerabilities')"
         }),
         bentoKpiHtml({
-          label: 'Immediate Attention', val: vCrit + vHi + csHi + prConf, sub: `${vCrit + vHi + csHi} Crit/High sec · ${prConf} conflicts · ${prCiFail} CI fail`,
+          label: 'Immediate Attention', val: vCrit + vHi + csHi + prConf, sub: `${vCrit + vHi + csHi} Crit/High sec · ${prConf} merge conflicts`,
           delta: `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-purple">Priority</span>`,
           progress: 68, color: '#6366f1', onclick: ''
         })
@@ -1749,7 +1777,7 @@
 
       // 3 Launch Cards
       const rCards = [
-        { id: 'stale_prs', title: 'External PRs (5d+)', val: prs.length, pill: 'pill-blue', meta: `${prConf} conflicts · ${prCiFail} with CI failures · ${prs.filter(isWaitRev).length} awaiting review`, desc: 'Track open external & Quadrant PRs (5+ days old) with enhanced status descriptions, full live CI checks, and PR comments.' },
+        { id: 'stale_prs', title: 'External PRs (5d+)', val: prs.length, pill: 'pill-blue', meta: `${prConf} conflicts · ${prs.filter(isWaitRev).length} awaiting review`, desc: 'Track open external & Quadrant PRs (5+ days old) with enhanced status descriptions, required checks, and PR comments.' },
         { id: 'code_scanning', title: 'Code Scanning Alerts', val: csA.length, pill: 'pill-med', meta: `${csHi} High · ${csA.length - csHi} Medium · ${CS.main_open_count} on main`, desc: 'Inspect every live GitHub CodeQL finding with rule IDs, CWE tags, and exact file lines.' },
         { id: 'vulnerabilities', title: 'Security Vulnerabilities', val: vA.length, pill: 'pill-high', meta: `${vCrit} Critical · ${vHi} High · ${(VULN.repo_advisories || []).length} repo advisory`, desc: 'Review each dependency vulnerability across PyPI & Go packages with fixed target versions.' }
       ];
@@ -1875,13 +1903,7 @@
       switchPrTab('tracker');
       st.prCat = 'all';
       st.prRev = 'all';
-      if (k === 'ci_fail') {
-        st.prKpi = 'all';
-        st.prCi = st.prCi === 'failed' ? 'all' : 'failed';
-      } else {
-        st.prCi = 'all';
-        st.prKpi = st.prKpi === k ? 'all' : k;
-      }
+      st.prKpi = st.prKpi === k ? 'all' : k;
       renderPrView();
     }
     function setPrAuthor(a) { st.prAuthor = a || 'all'; renderPrTable(); }
@@ -1889,7 +1911,7 @@
     function setPrPersonQuery(q) { st.prPersonQuery = (q || '').trim().toLowerCase(); renderPrTable(); }
     function setPrRev(r) { switchPrTab('tracker'); st.prRev = st.prRev === r ? 'all' : r; renderPrView(); }
     function resetPrF() {
-      st.prType = 'all'; st.prCi = 'all'; st.prKpi = 'all'; st.prCat = 'all'; st.prAuthor = 'all'; st.prRev = 'all'; st.prPersonQuery = '';
+      st.prType = 'all'; st.prKpi = 'all'; st.prCat = 'all'; st.prAuthor = 'all'; st.prRev = 'all'; st.prPersonQuery = '';
       const ps = document.getElementById('prPersonSearch');
       if (ps) ps.value = '';
       renderPrView();
@@ -2043,12 +2065,16 @@
             : `${(run.conclusion || 'Neutral').replace(/_/g, ' ')}`)));
       const primaryUrl = run.url || run.details_url || '';
       const buildUrl = (run.details_url && run.details_url !== primaryUrl) ? run.details_url : '';
+      const reqBadge = run.required
+        ? `<span class="px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold shrink-0 ${run.bucket === 'failed' ? 'pill-crit' : ''}" style="${run.bucket === 'failed' ? '' : 'background-color:var(--bg-subtle); color:var(--text-primary); border:1px solid var(--border-strong);'}">Required</span>`
+        : '';
       return `<div class="flex items-center justify-between gap-3 py-2 px-3.5 text-xs transition t-row" style="background-color:var(--bg-surface);">
         <div class="flex items-center gap-2.5 min-w-0 flex-1">
           ${ghCheckIconSvg(run.bucket)}
           ${ghAppTagHtml(run.app)}
-          <div class="min-w-0 flex-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+          <div class="min-w-0 flex-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
             <span class="font-semibold truncate max-w-full" style="color:var(--text-primary);" title="${esc(run.name)}">${esc(run.name)}</span>
+            ${reqBadge}
             <span class="text-[11px] truncate" style="color:var(--text-secondary);" title="${esc(desc)}">— ${esc(desc)}</span>
           </div>
         </div>
@@ -2062,121 +2088,18 @@
 
     function filterCheckRuns(runs, bkt, app, q) {
       return (runs || []).filter(run => {
-        if (bkt && bkt !== 'all' && run.bucket !== bkt) return false;
+        if (bkt === 'required') {
+          if (!run.required) return false;
+        } else if (bkt && bkt !== 'all' && run.bucket !== bkt) {
+          return false;
+        }
         if (app && app !== 'all' && (run.app || 'Checks') !== app) return false;
         if (q) {
-          const hay = `${run.name || ''} ${run.app || ''} ${run.description || ''} ${run.conclusion || ''} ${run.status || ''}`.toLowerCase();
+          const hay = `${run.name || ''} ${run.app || ''} ${run.description || ''} ${run.conclusion || ''} ${run.status || ''} ${run.required ? 'required' : ''}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
       });
-    }
-
-    function toggleInlineChecks(num) {
-      const k = String(num);
-      if (st.expandedChecks[k]) delete st.expandedChecks[k];
-      else st.expandedChecks[k] = { bucket: 'all', app: 'all', query: '' };
-      renderPrTable();
-    }
-
-    function toggleAllPrChecks() {
-      const visible = getFilteredPrRows();
-      const anyClosed = visible.some(r => !st.expandedChecks[String(r.number)] && getPrChecks(r.number, r).total > 0);
-      if (anyClosed) {
-        visible.forEach(r => {
-          if (getPrChecks(r.number, r).total > 0 && !st.expandedChecks[String(r.number)]) {
-            st.expandedChecks[String(r.number)] = { bucket: 'all', app: 'all', query: '' };
-          }
-        });
-      } else {
-        st.expandedChecks = {};
-      }
-      renderPrTable();
-    }
-
-    function setInlineCheckFilter(num, field, val) {
-      const k = String(num);
-      if (!st.expandedChecks[k]) st.expandedChecks[k] = { bucket: 'all', app: 'all', query: '' };
-      st.expandedChecks[k][field] = field === 'query' ? (val || '').trim().toLowerCase() : (val || 'all');
-      refreshInlineChecksList(num);
-      if (field === 'bucket') {
-        document.querySelectorAll(`[data-inl-bkt="${num}"]`).forEach(btn => {
-          const on = btn.getAttribute('data-bkt-val') === st.expandedChecks[k].bucket;
-          btn.classList.toggle('pill-blue', on);
-          btn.classList.toggle('pill-slate', !on);
-        });
-      }
-    }
-
-    function refreshInlineChecksList(num) {
-      const host = document.getElementById(`inlineChecksList_${num}`);
-      const cnt = document.getElementById(`inlineChecksCnt_${num}`);
-      if (!host) return;
-      const ck = getPrChecks(num);
-      const f = st.expandedChecks[String(num)] || { bucket: 'all', app: 'all', query: '' };
-      const list = filterCheckRuns(ck.runs, f.bucket, f.app, f.query);
-      if (cnt) cnt.textContent = `Showing ${list.length} of ${ck.runs.length} checks`;
-      host.innerHTML = list.length
-        ? list.map(ghCheckRowHtml).join('')
-        : '<div class="py-6 text-center text-xs" style="color:var(--text-secondary);">No checks match this filter.</div>';
-    }
-
-    function inlineChecksRowHtml(r, ck) {
-      const f = st.expandedChecks[String(r.number)] || { bucket: 'all', app: 'all', query: '' };
-      const meta = ghCheckSummaryMeta(ck);
-      const runs = ck.runs || [];
-      const filtered = filterCheckRuns(runs, f.bucket, f.app, f.query);
-      const appCounts = {};
-      runs.forEach(run => { const a = run.app || 'Checks'; appCounts[a] = (appCounts[a] || 0) + 1; });
-      const appOpts = Object.entries(appCounts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-      const bktPills = [
-        ['all', `All (${runs.length})`],
-        ['failed', `Failing (${ck.failed})`],
-        ['pending', `Queued (${ck.pending})`],
-        ['neutral', `Neutral (${ck.neutral})`],
-        ['passed', `Successful (${ck.passed})`]
-      ];
-      return `<tr style="background-color:var(--bg-canvas);">
-        <td colspan="6" class="px-5 py-3.5">
-          <div class="rounded-xl border overflow-hidden shadow-sm" style="background-color:var(--bg-surface); border-color:var(--border-strong);">
-            <!-- Exact GitHub PR Checks Header Banner -->
-            <div class="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-3" style="background-color:var(--bg-subtle); border-color:var(--border);">
-              <div class="flex items-center gap-3 min-w-0">
-                <span class="w-7 h-7 rounded-full inline-flex items-center justify-center shrink-0" style="background-color:${meta.circleBg};">${meta.circleIcon}</span>
-                <div class="min-w-0">
-                  <div class="text-xs font-bold" style="color:var(--text-primary);">${esc(meta.title)}</div>
-                  <div class="text-[11px]" style="color:var(--text-secondary);">${esc(meta.sub)} · <span class="font-mono">${esc(r.pr_id)}</span></div>
-                </div>
-              </div>
-              <div class="flex items-center gap-2 shrink-0">
-                <a href="${esc(r.url)}/checks" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold hover:underline" style="color:var(--accent);">Open on GitHub ↗</a>
-                <button type="button" onclick="toggleInlineChecks(${r.number})" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition" style="background-color:var(--bg-surface); color:var(--text-primary); border:1px solid var(--border);">Hide all checks ▴</button>
-              </div>
-            </div>
-            <!-- Filter + Search Bar -->
-            <div class="px-4 py-2 border-b flex flex-wrap items-center justify-between gap-2" style="background-color:var(--bg-canvas); border-color:var(--border);">
-              <div class="flex flex-wrap items-center gap-1.5">
-                ${bktPills.map(([k, lbl]) => `<button type="button" data-inl-bkt="${r.number}" data-bkt-val="${k}" onclick="setInlineCheckFilter(${r.number}, 'bucket', '${k}')" class="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold transition ${f.bucket === k ? 'pill-blue' : 'pill-slate'}">${esc(lbl)}</button>`).join('')}
-              </div>
-              <div class="flex flex-wrap items-center gap-2">
-                <input type="text" value="${esc(f.query)}" oninput="setInlineCheckFilter(${r.number}, 'query', this.value)" placeholder="Filter all ${runs.length} checks..."
-                  class="px-2.5 py-1 text-[11px] rounded-lg w-48 focus:outline-none focus:ring-2 focus:ring-blue-500/35"
-                  style="background-color:var(--bg-surface); color:var(--text-primary); border:1px solid var(--border);">
-                ${appOpts.length > 1 ? `<select onchange="setInlineCheckFilter(${r.number}, 'app', this.value)" class="px-2 py-1 rounded-lg text-[11px] font-semibold cursor-pointer focus:outline-none"
-                  style="background-color:var(--bg-surface); color:var(--text-primary); border:1px solid var(--border);">
-                  <option value="all" ${f.app === 'all' ? 'selected' : ''}>All Sources (${runs.length})</option>
-                  ${appOpts.map(([a, c]) => `<option value="${esc(a)}" ${f.app === a ? 'selected' : ''}>${esc(a)} (${c})</option>`).join('')}
-                </select>` : ''}
-                <span id="inlineChecksCnt_${r.number}" class="text-[10.5px] font-semibold tabular-nums" style="color:var(--text-secondary);">Showing ${filtered.length} of ${runs.length} checks</span>
-              </div>
-            </div>
-            <!-- Complete GitHub-format Scrollable Check List -->
-            <div id="inlineChecksList_${r.number}" class="divide-y max-h-[340px] overflow-y-auto scrollbar-thin" style="border-color:var(--border);">
-              ${filtered.length ? filtered.map(ghCheckRowHtml).join('') : '<div class="py-6 text-center text-xs" style="color:var(--text-secondary);">No checks match this filter.</div>'}
-            </div>
-          </div>
-        </td>
-      </tr>`;
     }
 
     function renderDrawerChecksList() {
@@ -2278,7 +2201,11 @@
               <span class="px-2 py-0.5 rounded-full font-semibold ${meta.pill}">${esc(r.category)}</span>
               <span class="px-2 py-0.5 rounded-full font-semibold ${r.conflicts === 'Yes' ? 'pill-crit' : 'pill-slate'}">Merge: ${esc(r.merge_ci_state || '-')}</span>
               ${(r.approved_list || []).length ? `<span class="px-2 py-0.5 rounded-full font-semibold pill-green">${r.approved_list.length} LGTM</span>` : ''}
-              ${ck.total > 0 ? `<button type="button" onclick="openPrDrawer(${num}, 'checks')" class="px-2 py-0.5 rounded-full font-semibold ${ck.failed ? 'pill-crit' : 'pill-green'}">CI: ${ck.failed ? `${ck.failed} failed / ` : ''}${ck.passed} passed (${ck.total})</button>` : ''}
+              ${ck.required_failed > 0
+                ? `<button type="button" onclick="openPrDrawer(${num}, 'checks')" class="px-2 py-0.5 rounded-full font-semibold pill-crit">✗ ${ck.required_failed} Required failed</button>`
+                : (ck.required_total > 0
+                  ? `<button type="button" onclick="openPrDrawer(${num}, 'checks')" class="px-2 py-0.5 rounded-full font-semibold pill-green">✓ Required checks (${ck.required_passed}/${ck.required_total})</button>`
+                  : '')}
             </div>
           </div>
           ${checksCard}
@@ -2303,6 +2230,7 @@
         const appOpts = Object.entries(appCounts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
         const bktPills = [
           ['all', `All (${runs.length})`],
+          ['required', `Required (${ck.required_total})`],
           ['failed', `Failing (${ck.failed})`],
           ['pending', `Queued (${ck.pending})`],
           ['neutral', `Neutral (${ck.neutral})`],
@@ -2540,9 +2468,6 @@
       const confN = activeRows.filter(r => r.conflicts === 'Yes' || r.category === 'Merge Conflicts').length;
       const revN = activeRows.filter(isWaitRev).length;
       const blkN = activeRows.filter(isBlkAuth).length;
-      const ciFailPrs = activeRows.filter(r => getPrChecks(r.number, r).failed > 0).length;
-      const ciFailRuns = activeRows.reduce((acc, r) => acc + (getPrChecks(r.number, r).failed || 0), 0);
-      const ciTotalRuns = activeRows.reduce((acc, r) => acc + (getPrChecks(r.number, r).total || 0), 0);
       const prevElig = prev ? getEligiblePrRows(prev).length : 0;
       const delta = prev ? allSnapRows.length - prevElig : 0;
       const trend = SNAPS.map(s => getEligiblePrRows(s).length);
@@ -2556,20 +2481,15 @@
           delta: prDateActive
             ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-blue">Date Filter</span>'
             : (prev ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${delta > 0 ? 'pill-high' : 'pill-green'}">${delta >= 0 ? '+' + delta : delta}</span>` : ''),
-          spark: trend, color: '#2563eb', active: st.prTab === 'tracker' && st.prKpi === 'all' && st.prCi === 'all', onclick: "setPrKpi('all')"
+          spark: trend, color: '#2563eb', active: st.prTab === 'tracker' && st.prKpi === 'all', onclick: "setPrKpi('all')"
         }),
         bentoKpiHtml({ label: 'Waiting on Reviewers', val: revN, sub: 'Review, re-review & 2nd LGTM', progress: Math.round((revN / Math.max(1, activeRows.length)) * 100), color: '#4f46e5', active: st.prTab === 'tracker' && st.prKpi === 'reviewer', onclick: "setPrKpi('reviewer')" }),
-        bentoKpiHtml({ label: 'Author Action / Conflicts', val: blkN, sub: `${confN} with merge conflicts`, progress: Math.round((blkN / Math.max(1, activeRows.length)) * 100), color: confN ? '#e11d48' : '#d97706', active: st.prTab === 'tracker' && st.prKpi === 'author', onclick: "setPrKpi('author')" }),
-        bentoKpiHtml({ label: 'CI Check Failures', val: ciFailPrs, sub: `${ciFailRuns} failed across ${ciTotalRuns} live tests`, delta: ciFailPrs ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-crit">CI Fail</span>' : '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-green">Clear</span>', progress: Math.round((ciFailPrs / Math.max(1, activeRows.length)) * 100), color: ciFailPrs ? '#dc2626' : '#059669', active: st.prTab === 'tracker' && st.prCi === 'failed', onclick: "setPrKpi('ci_fail')" })
+        bentoKpiHtml({ label: 'Author Action / Conflicts', val: blkN, sub: `${confN} with merge conflicts`, progress: Math.round((blkN / Math.max(1, activeRows.length)) * 100), color: confN ? '#e11d48' : '#d97706', active: st.prTab === 'tracker' && st.prKpi === 'author', onclick: "setPrKpi('author')" })
       ].join('');
 
       document.getElementById('prTypeSeg').innerHTML = segHtml(
         [['all', `All (${activeRows.length})`], ['External', `External (${extN})`], ['Quadrant (-quad)', `Quadrant (${quadN})`]],
         st.prType, "st.prType='__K__'; renderPrView()"
-      );
-      document.getElementById('prCiSeg').innerHTML = segHtml(
-        [['all', 'CI: All'], ['failed', `Failing CI (${ciFailPrs})`], ['clear', `No Failures (${activeRows.length - ciFailPrs})`]],
-        st.prCi, "st.prCi='__K__'; renderPrView()"
       );
 
       // Populate Author & Reviewer person filter dropdowns dynamically from active PRs
@@ -2609,7 +2529,6 @@
       const own = parseOwner(r.waiting_on);
       const cStats = getPrCommentStats(r.number);
       const ck = getPrChecks(r.number, r);
-      const isExpanded = Boolean(st.expandedChecks[String(r.number)] && ck.total > 0);
       const enhancedStatus = getEnhancedPrStatus(r);
       const chg = r.daily_change === 'New'
         ? '<span class="ml-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold pill-purple">NEW</span>'
@@ -2618,24 +2537,12 @@
         ? `<button type="button" onclick="event.stopPropagation(); openPrDrawer(${r.number}, 'reviews')" title="View ${cStats.humanTotal} PR comment${cStats.humanTotal === 1 ? '' : 's'}" class="ml-1.5 px-1.5 py-0 rounded-md text-[10px] font-semibold pill-slate hover:opacity-80">💬 ${cStats.humanTotal}</button>`
         : '';
       const lastAct = fmtDate(r.last_action_iso, r.last_action_on);
-      let ciCell = `<span class="text-[11px]" style="color:var(--text-muted);">No checks</span>`;
-      if (ck.total > 0) {
-        const failPreview = (ck.failed_names || []).slice(0, 2);
-        const failExtra = Math.max(0, ck.failed - failPreview.length);
-        const previewLines = failPreview.length
-          ? `<div class="space-y-0.5 mt-1">${failPreview.map(n => `<div class="text-[10px] font-mono truncate max-w-[220px]" style="color:#dc2626;" title="${esc(n)}">✗ ${esc(n)}</div>`).join('')}${failExtra > 0 ? `<div class="text-[10px] font-medium" style="color:var(--text-muted);">+${failExtra} more failing</div>` : ''}</div>`
-          : '';
+      let ciCell = `<span class="text-[11px]" style="color:var(--text-muted);" title="No required checks failing">—</span>`;
+      if (ck.required_failed > 0) {
+        const reqFails = ck.required_failed_names || [];
         ciCell = `<div class="space-y-1">
-            <div class="flex flex-wrap items-center gap-1 text-[10px] font-semibold tabular-nums">
-              ${ck.failed ? `<span class="px-1.5 py-0 rounded pill-crit">✗ ${ck.failed} failing</span>` : ''}
-              <span class="px-1.5 py-0 rounded pill-green">✓ ${ck.passed}</span>
-              ${ck.pending ? `<span class="px-1.5 py-0 rounded pill-med">● ${ck.pending} queued</span>` : ''}
-              ${ck.neutral ? `<span class="px-1.5 py-0 rounded pill-slate">⊘ ${ck.neutral}</span>` : ''}
-            </div>
-            ${previewLines}
-            <button type="button" onclick="event.stopPropagation(); toggleInlineChecks(${r.number})" class="text-[10.5px] font-semibold hover:underline inline-flex items-center gap-1" style="color:var(--accent);">
-              ${isExpanded ? `Hide all ${ck.total} checks ▴` : `Show all ${ck.total} checks ▾`}
-            </button>
+            <button type="button" onclick="event.stopPropagation(); openPrDrawer(${r.number}, 'checks')" class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-crit hover:opacity-85 transition">✗ ${ck.required_failed} Required failed</button>
+            <div class="space-y-0.5 mt-1">${reqFails.map(n => `<div class="text-[10px] font-mono truncate max-w-[230px]" style="color:#dc2626;" title="${esc(n)}">✗ ${esc(n)}</div>`).join('')}</div>
           </div>`;
       }
       const apprBadge = (r.approved_list || []).length
@@ -2644,7 +2551,7 @@
       const confBadge = (r.conflicts === 'Yes' && r.category !== 'Merge Conflicts')
         ? '<span class="px-1.5 py-0 rounded text-[9.5px] font-semibold pill-crit">Conflict</span>'
         : '';
-      const mainRow = `<tr onclick="openPrDrawer(${r.number})" class="t-row cursor-pointer align-top">
+      return `<tr onclick="openPrDrawer(${r.number})" class="t-row cursor-pointer align-top">
         <td class="py-3.5 px-5 whitespace-nowrap">
           <div><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="font-mono font-bold hover:underline" style="color:var(--accent);">${esc(r.pr_id)}</a>${chg}</div>
           <div class="text-[10px] font-mono mt-1" style="color:var(--text-muted);">${esc(lastAct)}</div>
@@ -2661,7 +2568,6 @@
         <td class="py-3.5 px-3 text-[11px]"><div class="flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${own.role === 'Author' ? 'pill-med' : 'pill-blue'}">${esc(own.role)}</span><span class="truncate" style="color:var(--text-primary);" title="${esc(own.names)}">${esc(own.names)}</span></div></td>
         <td class="py-3.5 px-4 text-right" style="color:var(--text-muted);">›</td>
       </tr>`;
-      return isExpanded ? mainRow + inlineChecksRowHtml(r, ck) : mainRow;
     }
 
     function getFilteredPrRows() {
@@ -2669,8 +2575,6 @@
       const list = baseRows.filter(r => {
         if (st.prType !== 'all' && r.contributor_type !== st.prType) return false;
         const ck = getPrChecks(r.number, r);
-        if (st.prCi === 'failed' && ck.failed <= 0) return false;
-        if (st.prCi === 'clear' && ck.failed > 0) return false;
         if (st.prKpi === 'reviewer' && !isWaitRev(r)) return false;
         if (st.prKpi === 'author' && !isBlkAuth(r)) return false;
         if (st.prAuthor !== 'all' && r.author !== st.prAuthor) return false;
@@ -2688,7 +2592,7 @@
           if (st.prDateFrom && dtIso < st.prDateFrom) return false;
           if (st.prDateTo && dtIso > st.prDateTo) return false;
         }
-        if (st.search && ![r.pr_id, r.title, r.author, r.category, r.waiting_on, getEnhancedPrStatus(r), ...(ck.runs || []).map(x => x.name)].join(' ').toLowerCase().includes(st.search)) return false;
+        if (st.search && ![r.pr_id, r.title, r.author, r.category, r.waiting_on, getEnhancedPrStatus(r), ...(ck.required_failed_names || [])].join(' ').toLowerCase().includes(st.search)) return false;
         return true;
       });
       list.sort((a, b) => {
@@ -2703,7 +2607,7 @@
         if (sort === 'number_asc') return a.number - b.number;
         const confDiff = (b.conflicts === 'Yes' ? 1 : 0) - (a.conflicts === 'Yes' ? 1 : 0);
         if (confDiff) return confDiff;
-        const ciDiff = (getPrChecks(b.number, b).failed || 0) - (getPrChecks(a.number, a).failed || 0);
+        const ciDiff = (getPrChecks(b.number, b).required_failed || 0) - (getPrChecks(a.number, a).required_failed || 0);
         if (ciDiff) return ciDiff;
         return a.number - b.number;
       });
@@ -2713,13 +2617,6 @@
     function renderPrTable() {
       const baseRows = getActiveStaleRows();
       const list = getFilteredPrRows();
-      const togBtn = document.getElementById('toggleAllChecksBtn');
-      if (togBtn) {
-        const expCnt = list.filter(r => st.expandedChecks[String(r.number)]).length;
-        togBtn.textContent = expCnt > 0 && expCnt === list.filter(r => getPrChecks(r.number, r).total > 0).length
-          ? 'Hide All Checks ▴'
-          : 'Show All Checks ▾';
-      }
       document.getElementById('prCount').textContent = `${list.length} of ${baseRows.length}`;
       const authSel = document.getElementById('prAuthorFilter');
       if (authSel && authSel.value !== st.prAuthor) authSel.value = st.prAuthor;
@@ -2727,7 +2624,6 @@
       if (revSel && revSel.value !== st.prRev) revSel.value = st.prRev;
       const pills = [];
       if (st.prKpi !== 'all') pills.push(st.prKpi === 'reviewer' ? 'Waiting on Reviewers' : 'Author Action / Conflicts');
-      if (st.prCi !== 'all') pills.push(st.prCi === 'failed' ? 'Failing CI' : 'No CI Failures');
       if (st.prAuthor !== 'all') pills.push(`Author: ${st.prAuthor}`);
       if (st.prRev !== 'all') pills.push(`Reviewer: ${st.prRev.replace(/^@/, '')}`);
       if (st.prPersonQuery) pills.push(`Person: "${st.prPersonQuery}"`);
@@ -2942,15 +2838,16 @@
       const lines = ['Hi Team,', `External PRs report (5d+ open · ${fmtPrettyIso(sn.date)} — ${rows.length} open):`, ''];
       rows.forEach(r => {
         const ck = getPrChecks(r.number, r);
-        const ckLine = ck.total > 0
-          ? `${ghCheckSummaryMeta(ck).sub} (${ck.total} total)${ck.failed_names && ck.failed_names.length ? ` — Failed: ${ck.failed_names.slice(0, 5).join(', ')}${ck.failed > 5 ? ` +${ck.failed - 5} more` : ''}` : ''}`
-          : 'No checks reported';
         lines.push(
           `PR ID : [${r.pr_id}](${r.url})`,
           `Title : ${r.title}`,
           `Author : ${r.author}`,
-          `Last action taken on : ${fmtDate(r.last_action_iso, r.last_action_on)}`,
-          `CI Checks : ${ckLine}`,
+          `Last action taken on : ${fmtDate(r.last_action_iso, r.last_action_on)}`
+        );
+        if (ck.required_failed > 0 && ck.required_failed_names && ck.required_failed_names.length) {
+          lines.push(`Required Checks Failed : ${ck.required_failed_names.join(', ')}`);
+        }
+        lines.push(
           `Status : ${getEnhancedPrStatus(r)}`,
           ''
         );
@@ -2973,14 +2870,13 @@
       const confN = rows.filter(r => r.conflicts === 'Yes' || r.category === 'Merge Conflicts').length;
       const resN = (sn.resolved_since_prev || []).length;
       const chgN = rows.filter(r => r.daily_change === 'New' || r.daily_change === 'Status Updated').length + resN;
-      const ciFailN = rows.filter(r => getPrChecks(r.number, r).failed > 0).length;
 
       const kpiCards = [
         { label: 'Total PRs (5d+)', val: rows.length, sub: `${extN} External · ${quadN} Quadrant`, color: '#2563eb' },
         { label: 'Awaiting Reviewer', val: waitRevN, sub: 'Review / Re-review queue', color: '#4f46e5' },
         { label: 'Approved (1+ LGTM)', val: apprN, sub: 'Awaiting 2nd review / merge', color: '#059669' },
         { label: 'Awaiting Author', val: waitAuthN, sub: 'Changes or comments open', color: '#d97706' },
-        { label: 'Merge Conflicts', val: confN, sub: `${ciFailN} PRs with CI failures`, color: '#e11d48' },
+        { label: 'Merge Conflicts', val: confN, sub: confN ? 'Needs rebase onto develop' : 'All branches clean', color: '#e11d48' },
         { label: 'Changed vs Prior Day', val: chgN, sub: `${resN} merged/closed`, color: '#7c3aed' }
       ];
       const kpiHost = document.getElementById('chatKpis');
