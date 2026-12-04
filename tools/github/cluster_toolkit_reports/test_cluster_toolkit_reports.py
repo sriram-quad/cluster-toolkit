@@ -228,8 +228,24 @@ def test_filter_stale_candidates_and_diff():
             "labels": [{"name": "external"}],
             "created_at": "2026-11-23T00:00:00Z",
         },
+        {
+            "number": 107,
+            "draft": False,
+            "user": {"login": "ext-dev", "type": "User"},
+            "labels": [{"name": "external"}],
+            "created_at": "2026-07-01T00:00:00Z",
+        },
     ]
-    assert collector.DEFAULT_MIN_AGE_DAYS == 5
+    assert collector.DEFAULT_MIN_AGE_DAYS == 0
+    assert collector.DEFAULT_STALE_AGE_DAYS == 14
+    assert collector.DEFAULT_MAX_AGE_DAYS == 100
+    assert collector.classify_pr_bucket(0) == "New PR"
+    assert collector.classify_pr_bucket(13) == "New PR"
+    assert collector.classify_pr_bucket(14) == "Stale PR"
+    assert collector.classify_pr_bucket(100) == "Stale PR"
+
+    matched_default = collector.filter_stale_candidates(pulls, now, tz)
+    assert [p["number"] for p in matched_default] == [100, 104, 105, 106]
     matched_5d = collector.filter_stale_candidates(pulls, now, tz, min_age_days=5)
     assert [p["number"] for p in matched_5d] == [100, 104, 105]
     matched = collector.filter_stale_candidates(pulls, now, tz, min_age_days=7)
@@ -474,7 +490,9 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert "<!DOCTYPE html>" in html
     assert "no-cache, no-store, must-revalidate" in html
     assert brd.PLACEHOLDER not in html
-    assert "Showing PRs ≥ 5 days old" in html
+    assert "New (&lt;14d) · Stale (14–100d)" in html
+    assert 'id="prBucketSeg"' in html
+    assert "Daily (All Days) · 5:00 PM UTC+05:30" in html
     assert "Enhanced PR Status Description" in html
     assert "Download Excel ↓" in html
     assert "Gemini / Auto-Verify" not in html
@@ -515,6 +533,8 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert embedded["geminiVerify"]["6493"]["verdict_code"] == "action_required"
     summary_text = summary_md.read_text(encoding="utf-8")
     assert "Unified Cluster Toolkit Reports Summary" in summary_text
+    assert "| New PRs (< 14d) |" in summary_text
+    assert "| Stale PRs (14–100d) |" in summary_text
     assert "| Security Vulnerabilities (SBOM + OSV) | 1 |" in summary_text
     assert "Gemini Bot Coverage & Dashboard Auto-Verification" not in summary_text
 

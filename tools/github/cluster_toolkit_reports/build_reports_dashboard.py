@@ -52,7 +52,9 @@ import stale_pr_collector as collector  # noqa: E402
 
 DEFAULT_REPO = "GoogleCloudPlatform/cluster-toolkit"
 DEFAULT_TZ = "Asia/Kolkata"
-MIN_PR_AGE_DAYS = 5
+MIN_PR_AGE_DAYS = 0
+STALE_PR_MIN_DAYS = 14
+MAX_PR_AGE_DAYS = 100
 TEMPLATE_PATH = SCRIPT_DIR / "reports_dashboard_template.html"
 PLACEHOLDER = "__REPORTS_DATA_JSON__"
 
@@ -85,18 +87,26 @@ def fmt_std_ts(now_local: dt.datetime) -> str:
 
 
 def sanitize_snapshots(snapshots: list[dict]) -> list[dict]:
-    """Normalize legacy labels and enforce the minimum 5-day PR age threshold."""
+    """Normalize legacy labels, enforce 0-100d PR window, and tag New (<14d) vs Stale (14-100d)."""
     cleaned = copy.deepcopy(snapshots)
     for sn in cleaned:
         if "Manual Report" in (sn.get("source") or ""):
             sn["source"] = "Team Baseline Report"
         if isinstance(sn.get("rows"), list):
-            sn["rows"] = [
-                r
-                for r in sn["rows"]
-                if r.get("days_open") is None
-                or int(r.get("days_open") or 0) >= MIN_PR_AGE_DAYS
-            ]
+            kept: list[dict] = []
+            for r in sn["rows"]:
+                days_open = r.get("days_open")
+                if days_open is not None:
+                    age = int(days_open or 0)
+                    if age < MIN_PR_AGE_DAYS or age > MAX_PR_AGE_DAYS:
+                        continue
+                    r["pr_bucket"] = (
+                        "New PR" if age < STALE_PR_MIN_DAYS else "Stale PR"
+                    )
+                else:
+                    r.setdefault("pr_bucket", "Stale PR")
+                kept.append(r)
+            sn["rows"] = kept
     return cleaned
 
 
@@ -964,12 +974,13 @@ def fetch_newest_and_deep_prs(
         if not cdt:
             continue
         age_days = (now_local.date() - cdt.astimezone(tz).date()).days
-        if age_days < MIN_PR_AGE_DAYS or age_days >= 14:
+        if age_days < MIN_PR_AGE_DAYS or age_days >= STALE_PR_MIN_DAYS:
             continue
         row = collector.analyze_pr(
             client, repo, pr_item, now_local, tz, allow_extra_calls=True
         )
-        row["daily_change"] = "Active (5d+)"
+        row["daily_change"] = "New PR"
+        row["pr_bucket"] = "New PR"
         newest_rows.append(row)
     newest_rows.sort(key=lambda r: -r["number"])
 
@@ -978,7 +989,7 @@ def fetch_newest_and_deep_prs(
             r["number"]
             for r in latest_snap_rows
             if r.get("days_open") is None
-            or int(r.get("days_open") or 0) >= MIN_PR_AGE_DAYS
+            or MIN_PR_AGE_DAYS <= int(r.get("days_open") or 0) <= MAX_PR_AGE_DAYS
         }
         | {r["number"] for r in newest_rows}
     )
@@ -1326,11 +1337,18 @@ def build_reports_dashboard(
             if vuln_sec.get("open_count") is not None
             else (vuln_sec.get("total_open") or 0)
         )
+        new_pr_cnt = sum(
+            1
+            for r in latest_rows
+            if (r.get("pr_bucket") or ("New PR" if int(r.get("days_open") or 99) < STALE_PR_MIN_DAYS else "Stale PR")) == "New PR"
+        )
+        stale_pr_cnt = len(latest_rows) - new_pr_cnt
         summary_lines = [
             f"\n### Unified Cluster Toolkit Reports Summary ({snap_date})\n\n",
             "| Report | Current Open Count |\n",
             "| --- | ---: |\n",
-            f"| External PRs (5d+) | {len(latest_rows)} |\n",
+            f"| New PRs (< 14d) | {new_pr_cnt} |\n",
+            f"| Stale PRs (14–100d) | {stale_pr_cnt} |\n",
             f"| Code Scanning Alerts (CodeQL) | {cs_open} |\n",
             f"| Security Vulnerabilities (SBOM + OSV) | {vuln_open} |\n",
         ]

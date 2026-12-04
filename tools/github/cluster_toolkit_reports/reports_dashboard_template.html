@@ -252,7 +252,7 @@
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>5:00 PM UTC+05:30
           </span>
         </div>
-        <div style="color: var(--text-secondary);">Mon–Fri · Live GitHub API</div>
+        <div style="color: var(--text-secondary);">Daily (All Days) · 5:00 PM UTC+05:30</div>
       </div>
 
       <!-- Crisp Light / Dark Segmented Theme Switcher -->
@@ -290,8 +290,8 @@
           <div class="lg:col-span-7 bento-card p-5 flex flex-col justify-between">
             <div class="flex items-center justify-between mb-4">
               <div>
-                <h2 class="text-sm font-semibold" style="color: var(--text-primary);">External PRs Daily Trend (5d+)</h2>
-                <p class="text-[11px] mt-0.5" style="color: var(--text-secondary);">Weekday open external PRs (5+ days old) across 5:00 PM snapshots</p>
+                <h2 class="text-sm font-semibold" style="color: var(--text-primary);">External PRs Daily Trend</h2>
+                <p class="text-[11px] mt-0.5" style="color: var(--text-secondary);">Daily open external PRs (New &lt;14d &amp; Stale 14–100d) across 5:00 PM snapshots</p>
               </div>
               <div class="flex items-center gap-3 text-[11px]" style="color: var(--text-secondary);">
                 <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-blue-600"></span>External</span>
@@ -325,8 +325,8 @@
         <!-- Snapshot Notice Banner (shown when picking a weekend/untracked calendar date) -->
         <div id="prSnapNotice" class="hidden px-4 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs"
           style="background-color: var(--bg-active); border-color: var(--accent); color: var(--text-active);"></div>
-        <!-- Row 1: 3 Bento KPIs -->
-        <div id="prKpis" class="grid grid-cols-1 sm:grid-cols-3 gap-5"></div>
+        <!-- Row 1: 4 Bento KPIs -->
+        <div id="prKpis" class="grid grid-cols-2 lg:grid-cols-4 gap-5"></div>
 
         <!-- Sub-View: PR Tracker -->
         <div id="prsub-tracker" class="space-y-5">
@@ -335,6 +335,7 @@
             <div class="px-5 py-3.5 border-b flex flex-col gap-3" style="border-color: var(--border);">
               <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div class="flex flex-wrap items-center gap-2">
+                  <div id="prBucketSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
                   <div id="prTypeSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
                   <div id="prFilterPills" class="flex flex-wrap items-center gap-1.5"></div>
                 </div>
@@ -370,7 +371,7 @@
                     class="w-full pl-8 pr-3 py-1.5 text-[11px] rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/35"
                     style="background-color: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border);">
                 </div>
-                <span class="text-[10.5px] ml-auto px-2 py-0.5 rounded-md font-medium pill-slate">Showing PRs ≥ 5 days old</span>
+                <span class="text-[10.5px] ml-auto px-2 py-0.5 rounded-md font-medium pill-slate">New (&lt;14d) · Stale (14–100d)</span>
               </div>
             </div>
             <div class="overflow-x-auto max-h-[600px] scrollbar-thin">
@@ -671,13 +672,16 @@
     const CS = SEC.code_scanning || { alerts: [] };
     const VULN = SEC.vulnerabilities || { alerts: [], repo_advisories: [] };
 
-    const MIN_PR_AGE_DAYS = 5;
+    const MIN_PR_AGE_DAYS = 0;
+    const STALE_PR_MIN_DAYS = 14;
+    const MAX_PR_AGE_DAYS = 100;
     const st = {
       task: 'home',
       search: '',
       snapIdx: Math.max(0, SNAPS.length - 1),
       snapNotice: '',
       prTab: 'tracker',
+      prBucket: 'all',
       prType: 'all',
       prKpi: 'all',
       prCat: 'all',
@@ -1508,8 +1512,18 @@
     }
 
     /* ================= TOP BAR & NAVIGATION ================= */
+    function getPrBucket(r) {
+      if (r && r.pr_bucket === 'New PR') return 'new';
+      if (r && r.pr_bucket === 'Stale PR') return 'stale';
+      if (r && r.days_open != null && Number(r.days_open) < STALE_PR_MIN_DAYS) return 'new';
+      return 'stale';
+    }
+
     function getEligiblePrRows(snap = curSnap()) {
-      return (snap.rows || []).filter(r => r.days_open == null || Number(r.days_open) >= MIN_PR_AGE_DAYS);
+      return (snap.rows || []).filter(r =>
+        r.days_open == null
+        || (Number(r.days_open) >= MIN_PR_AGE_DAYS && Number(r.days_open) <= MAX_PR_AGE_DAYS)
+      );
     }
 
     function getRequiredCheckSet(baseBranch) {
@@ -1621,10 +1635,12 @@
           ${excelBtn}${sheetBtn}`;
       } else if (st.task === 'stale_prs') {
         const sn = curSnap();
-        const eligCount = getEligiblePrRows(sn).length;
+        const eligRows = getEligiblePrRows(sn);
+        const newN = eligRows.filter(r => getPrBucket(r) === 'new').length;
+        const staleN = eligRows.length - newN;
         const inChat = st.prTab === 'chat';
         L.innerHTML = `<h1 class="text-base font-bold tracking-tight" style="color:var(--text-primary);">${inChat ? 'External PRs · Daily Chat Alert' : 'External PRs'}</h1>
-          <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold pill-blue">${eligCount} PRs (5d+)</span>`;
+          <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold pill-blue">${eligRows.length} PRs · ${newN} New · ${staleN} Stale</span>`;
         R.innerHTML = `${inChat ? '' : searchBox}
           <button type="button" id="snapCalBtn" onclick="openCalPopover('snap', this)" title="Pick report date from calendar"
             class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-semibold transition hover:opacity-90"
@@ -1711,10 +1727,12 @@
       const vCrit = vA.filter(v => v.severity === 'Critical').length;
       const vHi = vA.filter(v => v.severity === 'High').length;
       const prConf = prs.filter(r => r.conflicts === 'Yes' || r.category === 'Merge Conflicts').length;
+      const prNewN = prs.filter(r => getPrBucket(r) === 'new').length;
+      const prStaleN = prs.length - prNewN;
 
       document.getElementById('homeKpis').innerHTML = [
         bentoKpiHtml({
-          label: 'External PRs (5d+)', val: prs.length, sub: `${prs.filter(r => r.contributor_type === 'External').length} External · ${prs.filter(r => r.contributor_type !== 'External').length} Quadrant`,
+          label: 'External PRs', val: prs.length, sub: `${prNewN} New (<14d) · ${prStaleN} Stale (14–100d)`,
           delta: `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${prDelta > 0 ? 'pill-high' : 'pill-green'}">${prDelta >= 0 ? '+' + prDelta : prDelta}</span>`,
           spark: prTrend, color: '#2563eb', onclick: "selectTask('stale_prs')"
         }),
@@ -1777,7 +1795,7 @@
 
       // 3 Launch Cards
       const rCards = [
-        { id: 'stale_prs', title: 'External PRs (5d+)', val: prs.length, pill: 'pill-blue', meta: `${prConf} conflicts · ${prs.filter(isWaitRev).length} awaiting review`, desc: 'Track open external & Quadrant PRs (5+ days old) with enhanced status descriptions, required checks, and PR comments.' },
+        { id: 'stale_prs', title: 'External PRs', val: prs.length, pill: 'pill-blue', meta: `${prNewN} New (<14d) · ${prStaleN} Stale (14–100d) · ${prConf} conflicts`, desc: 'Track New PRs (<14 days) and Stale PRs (14–100 days) with required checks, status descriptions, and PR comments.' },
         { id: 'code_scanning', title: 'Code Scanning Alerts', val: csA.length, pill: 'pill-med', meta: `${csHi} High · ${csA.length - csHi} Medium · ${CS.main_open_count} on main`, desc: 'Inspect every live GitHub CodeQL finding with rule IDs, CWE tags, and exact file lines.' },
         { id: 'vulnerabilities', title: 'Security Vulnerabilities', val: vA.length, pill: 'pill-high', meta: `${vCrit} Critical · ${vHi} High · ${(VULN.repo_advisories || []).length} repo advisory`, desc: 'Review each dependency vulnerability across PyPI & Go packages with fixed target versions.' }
       ];
@@ -1903,7 +1921,12 @@
       switchPrTab('tracker');
       st.prCat = 'all';
       st.prRev = 'all';
-      st.prKpi = st.prKpi === k ? 'all' : k;
+      if (k === 'new' || k === 'stale') {
+        st.prKpi = 'all';
+        st.prBucket = st.prBucket === k ? 'all' : k;
+      } else {
+        st.prKpi = st.prKpi === k ? 'all' : k;
+      }
       renderPrView();
     }
     function setPrAuthor(a) { st.prAuthor = a || 'all'; renderPrTable(); }
@@ -1911,7 +1934,7 @@
     function setPrPersonQuery(q) { st.prPersonQuery = (q || '').trim().toLowerCase(); renderPrTable(); }
     function setPrRev(r) { switchPrTab('tracker'); st.prRev = st.prRev === r ? 'all' : r; renderPrView(); }
     function resetPrF() {
-      st.prType = 'all'; st.prKpi = 'all'; st.prCat = 'all'; st.prAuthor = 'all'; st.prRev = 'all'; st.prPersonQuery = '';
+      st.prBucket = 'all'; st.prType = 'all'; st.prKpi = 'all'; st.prCat = 'all'; st.prAuthor = 'all'; st.prRev = 'all'; st.prPersonQuery = '';
       const ps = document.getElementById('prPersonSearch');
       if (ps) ps.value = '';
       renderPrView();
@@ -2463,6 +2486,8 @@
       const sn = curSnap(), prev = prvSnap(), allSnapRows = getEligiblePrRows(sn);
       const prDateActive = Boolean(st.prDateFrom || st.prDateTo);
       const activeRows = filterPrRowsByDate(allSnapRows);
+      const newN = activeRows.filter(r => getPrBucket(r) === 'new').length;
+      const staleN = activeRows.length - newN;
       const extN = activeRows.filter(r => r.contributor_type === 'External').length;
       const quadN = activeRows.length - extN;
       const confN = activeRows.filter(r => r.conflicts === 'Yes' || r.category === 'Merge Conflicts').length;
@@ -2474,19 +2499,29 @@
 
       document.getElementById('prKpis').innerHTML = [
         bentoKpiHtml({
-          label: 'External PRs (5d+)', val: activeRows.length,
+          label: 'New PRs (< 14d)', val: newN,
           sub: prDateActive
-            ? `Filtered (${activeRows.length} of ${allSnapRows.length}) · ${extN} Ext · ${quadN} Quad`
-            : `${extN} External · ${quadN} Quadrant`,
+            ? `Filtered (${activeRows.length} of ${allSnapRows.length}) · Open < 14 days`
+            : `${activeRows.length} total (${extN} Ext · ${quadN} Quad)`,
           delta: prDateActive
             ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-blue">Date Filter</span>'
             : (prev ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${delta > 0 ? 'pill-high' : 'pill-green'}">${delta >= 0 ? '+' + delta : delta}</span>` : ''),
-          spark: trend, color: '#2563eb', active: st.prTab === 'tracker' && st.prKpi === 'all', onclick: "setPrKpi('all')"
+          spark: trend, color: '#2563eb', active: st.prTab === 'tracker' && st.prBucket === 'new', onclick: "setPrKpi('new')"
+        }),
+        bentoKpiHtml({
+          label: 'Stale PRs (14–100d)', val: staleN,
+          sub: 'Open 14 to 100 days',
+          progress: Math.round((staleN / Math.max(1, activeRows.length)) * 100),
+          color: '#d97706', active: st.prTab === 'tracker' && st.prBucket === 'stale', onclick: "setPrKpi('stale')"
         }),
         bentoKpiHtml({ label: 'Waiting on Reviewers', val: revN, sub: 'Review, re-review & 2nd LGTM', progress: Math.round((revN / Math.max(1, activeRows.length)) * 100), color: '#4f46e5', active: st.prTab === 'tracker' && st.prKpi === 'reviewer', onclick: "setPrKpi('reviewer')" }),
         bentoKpiHtml({ label: 'Author Action / Conflicts', val: blkN, sub: `${confN} with merge conflicts`, progress: Math.round((blkN / Math.max(1, activeRows.length)) * 100), color: confN ? '#e11d48' : '#d97706', active: st.prTab === 'tracker' && st.prKpi === 'author', onclick: "setPrKpi('author')" })
       ].join('');
 
+      document.getElementById('prBucketSeg').innerHTML = segHtml(
+        [['all', `All (${activeRows.length})`], ['new', `New PRs <14d (${newN})`], ['stale', `Stale PRs 14–100d (${staleN})`]],
+        st.prBucket, "st.prBucket='__K__'; renderPrView()"
+      );
       document.getElementById('prTypeSeg').innerHTML = segHtml(
         [['all', `All (${activeRows.length})`], ['External', `External (${extN})`], ['Quadrant (-quad)', `Quadrant (${quadN})`]],
         st.prType, "st.prType='__K__'; renderPrView()"
@@ -2545,6 +2580,10 @@
             <div class="space-y-0.5 mt-1">${reqFails.map(n => `<div class="text-[10px] font-mono truncate max-w-[230px]" style="color:#dc2626;" title="${esc(n)}">✗ ${esc(n)}</div>`).join('')}</div>
           </div>`;
       }
+      const bucket = getPrBucket(r);
+      const bucketBadge = bucket === 'new'
+        ? '<span class="px-1.5 py-0 rounded text-[9.5px] font-semibold pill-blue">New PR</span>'
+        : '<span class="px-1.5 py-0 rounded text-[9.5px] font-semibold pill-med">Stale PR</span>';
       const apprBadge = (r.approved_list || []).length
         ? `<span class="px-1.5 py-0 rounded text-[9.5px] font-semibold pill-green">${r.approved_list.length} LGTM</span>`
         : '';
@@ -2559,6 +2598,7 @@
         <td class="py-3.5 px-3"><div class="flex items-start gap-2.5">${avatarHtml(r.author)}<div class="min-w-0"><div class="font-medium line-clamp-2 leading-snug" style="color:var(--text-primary);">${esc(r.title)}</div><div class="text-[11px] font-mono flex items-center flex-wrap mt-0.5" style="color:var(--text-secondary);"><span>${esc(r.author)}${r.contributor_type !== 'External' ? ' · <span style="color:#4f46e5;">Quadrant</span>' : ''}</span>${commentBtn}</div></div></div></td>
         <td class="py-3.5 px-3">
           <div class="flex flex-wrap items-center gap-1.5 mb-1">
+            ${bucketBadge}
             <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${meta.pill}">${esc(meta.short)}</span>
             ${apprBadge}${confBadge}
           </div>
@@ -2573,6 +2613,7 @@
     function getFilteredPrRows() {
       const baseRows = getActiveStaleRows(), sort = document.getElementById('prSort').value;
       const list = baseRows.filter(r => {
+        if (st.prBucket !== 'all' && getPrBucket(r) !== st.prBucket) return false;
         if (st.prType !== 'all' && r.contributor_type !== st.prType) return false;
         const ck = getPrChecks(r.number, r);
         if (st.prKpi === 'reviewer' && !isWaitRev(r)) return false;
@@ -2592,7 +2633,7 @@
           if (st.prDateFrom && dtIso < st.prDateFrom) return false;
           if (st.prDateTo && dtIso > st.prDateTo) return false;
         }
-        if (st.search && ![r.pr_id, r.title, r.author, r.category, r.waiting_on, getEnhancedPrStatus(r), ...(ck.required_failed_names || [])].join(' ').toLowerCase().includes(st.search)) return false;
+        if (st.search && ![r.pr_id, r.title, r.author, r.category, r.waiting_on, getPrBucket(r) === 'new' ? 'new pr' : 'stale pr', getEnhancedPrStatus(r), ...(ck.required_failed_names || [])].join(' ').toLowerCase().includes(st.search)) return false;
         return true;
       });
       list.sort((a, b) => {
@@ -2623,6 +2664,7 @@
       const revSel = document.getElementById('prReviewerFilter');
       if (revSel && revSel.value !== st.prRev) revSel.value = st.prRev;
       const pills = [];
+      if (st.prBucket !== 'all') pills.push(st.prBucket === 'new' ? 'New PRs (< 14d)' : 'Stale PRs (14–100d)');
       if (st.prKpi !== 'all') pills.push(st.prKpi === 'reviewer' ? 'Waiting on Reviewers' : 'Author Action / Conflicts');
       if (st.prAuthor !== 'all') pills.push(`Author: ${st.prAuthor}`);
       if (st.prRev !== 'all') pills.push(`Reviewer: ${st.prRev.replace(/^@/, '')}`);
@@ -2630,7 +2672,7 @@
       document.getElementById('prFilterPills').innerHTML = pills.length
         ? pills.map(p => `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-blue">${esc(p)}</span>`).join('') + `<button type="button" onclick="resetPrF()" class="text-[11px] font-semibold text-rose-600 hover:underline pl-1">Clear</button>` : '';
 
-      document.getElementById('prTableBody').innerHTML = list.length ? list.map(r => prRowHtml(r)).join('') : `<tr><td colspan="6" class="py-10 text-center text-xs" style="color:var(--text-secondary);">${(st.prDateFrom || st.prDateTo) ? 'No PRs (5d+) match this date range. <button type="button" onclick="clearCalRange(\'pr\')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All Dates</button>' : 'No PRs (5d+) match your filters.'}</td></tr>`;
+      document.getElementById('prTableBody').innerHTML = list.length ? list.map(r => prRowHtml(r)).join('') : `<tr><td colspan="6" class="py-10 text-center text-xs" style="color:var(--text-secondary);">${(st.prDateFrom || st.prDateTo) ? 'No PRs match this date range. <button type="button" onclick="clearCalRange(\'pr\')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All Dates</button>' : 'No PRs match your filters.'}</td></tr>`;
     }
 
     function renderPrDiff() {
@@ -2835,23 +2877,35 @@
 
     function buildPrChatText(sn, scope) {
       const rows = getEligiblePrRows(sn).filter(r => scope === 'all' || r.contributor_type === scope);
-      const lines = ['Hi Team,', `External PRs report (5d+ open · ${fmtPrettyIso(sn.date)} — ${rows.length} open):`, ''];
-      rows.forEach(r => {
-        const ck = getPrChecks(r.number, r);
-        lines.push(
-          `PR ID : [${r.pr_id}](${r.url})`,
-          `Title : ${r.title}`,
-          `Author : ${r.author}`,
-          `Last action taken on : ${fmtDate(r.last_action_iso, r.last_action_on)}`
-        );
-        if (ck.required_failed > 0 && ck.required_failed_names && ck.required_failed_names.length) {
-          lines.push(`Required Checks Failed : ${ck.required_failed_names.join(', ')}`);
-        }
-        lines.push(
-          `Status : ${getEnhancedPrStatus(r)}`,
-          ''
-        );
-      });
+      const newRows = rows.filter(r => getPrBucket(r) === 'new');
+      const staleRows = rows.filter(r => getPrBucket(r) !== 'new');
+      const lines = [
+        'Hi Team,',
+        `External PRs report (${fmtPrettyIso(sn.date)} — ${rows.length} open: ${newRows.length} New <14d, ${staleRows.length} Stale 14–100d):`,
+        ''
+      ];
+      const emitSection = (title, list) => {
+        if (!list.length) return;
+        lines.push(`=== ${title} (${list.length}) ===`, '');
+        list.forEach(r => {
+          const ck = getPrChecks(r.number, r);
+          lines.push(
+            `PR ID : [${r.pr_id}](${r.url})`,
+            `Title : ${r.title}`,
+            `Author : ${r.author}`,
+            `Last action taken on : ${fmtDate(r.last_action_iso, r.last_action_on)}`
+          );
+          if (ck.required_failed > 0 && ck.required_failed_names && ck.required_failed_names.length) {
+            lines.push(`Required Checks Failed : ${ck.required_failed_names.join(', ')}`);
+          }
+          lines.push(
+            `Status : ${getEnhancedPrStatus(r)}`,
+            ''
+          );
+        });
+      };
+      emitSection('New PRs (< 14 days)', newRows);
+      emitSection('Stale PRs (14–100 days)', staleRows);
       return lines.join('\n').trim();
     }
 
@@ -2862,8 +2916,8 @@
       const allRows = getEligiblePrRows(sn);
       const rows = allRows.filter(r => scope === 'all' || r.contributor_type === scope);
 
-      const extN = rows.filter(r => r.contributor_type === 'External').length;
-      const quadN = rows.length - extN;
+      const newN = rows.filter(r => getPrBucket(r) === 'new').length;
+      const staleN = rows.length - newN;
       const waitRevN = rows.filter(r => r.category === 'Awaiting Review' || r.category === 'Awaiting Re-Review').length;
       const apprN = rows.filter(r => (r.category || '').startsWith('Approved')).length;
       const waitAuthN = rows.filter(r => r.category === 'Changes Requested').length;
@@ -2872,11 +2926,11 @@
       const chgN = rows.filter(r => r.daily_change === 'New' || r.daily_change === 'Status Updated').length + resN;
 
       const kpiCards = [
-        { label: 'Total PRs (5d+)', val: rows.length, sub: `${extN} External · ${quadN} Quadrant`, color: '#2563eb' },
+        { label: 'New PRs (< 14d)', val: newN, sub: `${rows.length} total open PRs`, color: '#2563eb' },
+        { label: 'Stale PRs (14–100d)', val: staleN, sub: 'Open 14 to 100 days', color: '#d97706' },
         { label: 'Awaiting Reviewer', val: waitRevN, sub: 'Review / Re-review queue', color: '#4f46e5' },
         { label: 'Approved (1+ LGTM)', val: apprN, sub: 'Awaiting 2nd review / merge', color: '#059669' },
-        { label: 'Awaiting Author', val: waitAuthN, sub: 'Changes or comments open', color: '#d97706' },
-        { label: 'Merge Conflicts', val: confN, sub: confN ? 'Needs rebase onto develop' : 'All branches clean', color: '#e11d48' },
+        { label: 'Awaiting Author', val: waitAuthN, sub: `${confN} with merge conflicts`, color: '#e11d48' },
         { label: 'Changed vs Prior Day', val: chgN, sub: `${resN} merged/closed`, color: '#7c3aed' }
       ];
       const kpiHost = document.getElementById('chatKpis');

@@ -66,7 +66,9 @@ from zoneinfo import ZoneInfo
 SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_REPO = "GoogleCloudPlatform/cluster-toolkit"
 DEFAULT_LABEL = "external"
-DEFAULT_MIN_AGE_DAYS = 5
+DEFAULT_MIN_AGE_DAYS = 0
+DEFAULT_STALE_AGE_DAYS = 14
+DEFAULT_MAX_AGE_DAYS = 100
 DEFAULT_TZ = "Asia/Kolkata"
 DEFAULT_OUTPUT_DIR = Path("stale_pr_reports")
 DEFAULT_CACHE_DIR = Path.home() / ".cache" / "stale-pr-report" / "http_cache"
@@ -494,16 +496,27 @@ def describe_merge_ci_state(mergeable: bool | None, mergeable_state: str) -> str
     return "Checking / Unknown"
 
 
+def classify_pr_bucket(
+    days_open: int | None,
+    stale_age_days: int = DEFAULT_STALE_AGE_DAYS,
+) -> str:
+    """Classify open PRs: < 14 days = New PR, 14 to 100 days = Stale PR."""
+    if days_open is not None and int(days_open) < stale_age_days:
+        return "New PR"
+    return "Stale PR"
+
+
 def filter_stale_candidates(
     all_pulls: list[dict],
     now_local: dt.datetime,
     tz: ZoneInfo,
     label: str = DEFAULT_LABEL,
     min_age_days: int = DEFAULT_MIN_AGE_DAYS,
+    max_age_days: int = DEFAULT_MAX_AGE_DAYS,
     include_drafts: bool = False,
     exclude_quad: bool = False,
 ) -> list[dict]:
-    """Filter open PRs to non-draft external and Quadrant (*-quad) PRs aged >= min_age_days."""
+    """Filter open non-draft external/Quadrant PRs aged within [min_age_days, max_age_days]."""
     candidates: list[dict] = []
     for p in sorted(all_pulls, key=lambda x: x["number"]):
         if p.get("draft") and not include_drafts:
@@ -525,6 +538,8 @@ def filter_stale_candidates(
         if created_dt:
             age_days = (now_local.date() - created_dt.astimezone(tz).date()).days
             if age_days < min_age_days:
+                continue
+            if max_age_days > 0 and age_days > max_age_days:
                 continue
         candidates.append(p)
     return candidates
@@ -987,6 +1002,7 @@ def analyze_pr(
         "last_action_iso": last_action_local_date.isoformat(),
         "days_open": days_open,
         "days_inactive": days_inactive,
+        "pr_bucket": classify_pr_bucket(days_open),
         "diff_summary": diff_summary,
         "merge_ci_state": merge_ci_state,
         "category": category,
@@ -1274,14 +1290,26 @@ def make_rels_xml(links: list[tuple[str, str]]) -> str | None:
     )
 
 
-def build_snapshot_sheet(snap: dict, selected: bool = False) -> tuple[str, str | None]:
+def build_snapshot_sheet(
+    snap: dict,
+    selected: bool = False,
+    rows_override: list[dict] | None = None,
+    title_prefix: str = "External PRs Report",
+) -> tuple[str, str | None]:
     """[REPORT GEN] Build 13-column styled PR worksheet with frozen header & AutoFilter."""
-    rows = snap.get("rows", [])
+    rows = snap.get("rows", []) if rows_override is None else rows_override
     repo = snap.get("repo", DEFAULT_REPO)
     date_str = snap.get("date", "")
     day_name = snap.get("day_name", "")
     gen_at = snap.get("generated_at", date_str)
     source = snap.get("source", "Automated")
+
+    new_cnt = sum(
+        1
+        for r in rows
+        if (r.get("pr_bucket") or classify_pr_bucket(r.get("days_open"))) == "New PR"
+    )
+    stale_cnt = len(rows) - new_cnt
 
     headers = [
         ("PR ID", 10),
@@ -1305,9 +1333,10 @@ def build_snapshot_sheet(snap: dict, selected: bool = False) -> tuple[str, str |
         for i, (_, w) in enumerate(headers, start=1)
     )
 
-    title_txt = f"Stale External PRs Report — {repo} ({date_str} {day_name})"
+    title_txt = f"{title_prefix} — {repo} ({date_str} {day_name})"
     subtitle_txt = (
-        f"Generated: {gen_at}   |   Source: {source}   |   Total Stale PRs: {len(rows)}"
+        f"Generated: {gen_at}   |   Source: {source}   |   "
+        f"Total PRs: {len(rows)} ({new_cnt} New <14d · {stale_cnt} Stale 14-100d)"
     )
     sheet_rows: list[str] = [
         '<row r="1" ht="30" customHeight="1">'
@@ -1953,12 +1982,20 @@ def write_workbook(
 
 
 def build_chat_message(snap: dict) -> str:
-    """[REPORT GEN] Build team Google Chat alert matching the weekday 5:00 PM format."""
+    """[REPORT GEN] Build team Google Chat alert grouped into New (<14d) and Stale (14-100d) PRs."""
     rows = snap.get("rows", [])
     resolved = snap.get("resolved_since_prev", [])
+    new_rows = [
+        r for r in rows
+        if (r.get("pr_bucket") or classify_pr_bucket(r.get("days_open"))) == "New PR"
+    ]
+    stale_rows = [
+        r for r in rows
+        if (r.get("pr_bucket") or classify_pr_bucket(r.get("days_open"))) != "New PR"
+    ]
     lines = [
         "Hi Team,",
-        f"The Stale external PRs report ({snap.get('date', '')} — {len(rows)} open):",
+        f"External PRs daily report ({snap.get('date', '')} — {len(rows)} open: {len(new_rows)} New <14d, {len(stale_rows)} Stale 14-100d):",
         "",
     ]
     if resolved:
@@ -1966,41 +2003,29 @@ def build_chat_message(snap: dict) -> str:
         lines.extend([f"Resolved since previous report : {merged_str}", ""])
 
     if not rows:
-        lines.append("No stale external PRs today!")
+        lines.append("No open external PRs today!")
         return "\n".join(lines) + "\n"
 
-    for item in rows:
-        last_act = item.get("last_action_iso") or item.get("last_action_on", "-")
-        ci = item.get("ci_summary") or {}
-        ci_line = "No checks reported"
-        if ci.get("total"):
-            parts = []
-            if ci.get("failed"):
-                parts.append(f"{ci['failed']} failing")
-            if ci.get("pending"):
-                parts.append(f"{ci['pending']} queued")
-            if ci.get("neutral"):
-                parts.append(f"{ci['neutral']} neutral")
-            if ci.get("passed"):
-                parts.append(f"{ci['passed']} successful")
-            ci_line = f"{', '.join(parts)} ({ci['total']} total)"
-            fnames = ci.get("failed_names") or []
-            if fnames:
-                extra = ci["failed"] - min(5, len(fnames))
-                ci_line += f" — Failed: {', '.join(fnames[:5])}" + (
-                    f" +{extra} more" if extra > 0 else ""
-                )
-        lines.extend(
-            [
-                f"PR ID : [{item['pr_id']}]({item['url']})",
-                f"Title : {item['title']}",
-                f"Author : {item['author']}",
-                f"Last action taken on : {last_act}",
-                f"CI Checks : {ci_line}",
-                f"Status : {item['status']}",
-                "",
-            ]
-        )
+    for section_title, section_rows in (
+        ("New PRs (< 14 days)", new_rows),
+        ("Stale PRs (14-100 days)", stale_rows),
+    ):
+        if not section_rows:
+            continue
+        lines.extend([f"=== {section_title} ({len(section_rows)}) ===", ""])
+        for item in section_rows:
+            last_act = item.get("last_action_iso") or item.get("last_action_on", "-")
+            clean_status = re.sub(r"\s*CI checks:.*$", "", item.get("status", ""), flags=re.IGNORECASE).strip()
+            lines.extend(
+                [
+                    f"PR ID : [{item['pr_id']}]({item['url']})",
+                    f"Title : {item['title']}",
+                    f"Author : {item['author']}",
+                    f"Last action taken on : {last_act}",
+                    f"Status : {clean_status}",
+                    "",
+                ]
+            )
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -2008,31 +2033,30 @@ def build_markdown_summary(snap: dict) -> str:
     """[REPORT GEN] Render a GitHub Actions Step Summary Markdown dashboard."""
     rows = snap.get("rows", [])
     resolved = snap.get("resolved_since_prev", [])
+    new_cnt = sum(
+        1 for r in rows
+        if (r.get("pr_bucket") or classify_pr_bucket(r.get("days_open"))) == "New PR"
+    )
+    stale_cnt = len(rows) - new_cnt
     lines = [
-        f"## External PRs Report (5d+ open) — {snap.get('date', '')} ({len(rows)} open)",
+        f"## External PRs Report — {snap.get('date', '')} ({len(rows)} open: {new_cnt} New <14d · {stale_cnt} Stale 14–100d)",
         "",
         f"Generated: **{snap.get('generated_at', '')}** | "
         f"Repo: `{snap.get('repo', DEFAULT_REPO)}` | "
         f"Resolved since prior run: **{len(resolved)}**",
         "",
-        "| PR | Change | Author | Last Action | CI Checks | Category | Next Action Owner | Status |",
+        "| PR | Bucket | Change | Author | Last Action | Category | Next Action Owner | Status |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for r in rows:
-        safe_status = r["status"].replace("|", "\\|")
+        clean_status = re.sub(r"\s*CI checks:.*$", "", r.get("status", ""), flags=re.IGNORECASE).strip()
+        safe_status = clean_status.replace("|", "\\|")
         safe_owner = r["waiting_on"].replace("|", "\\|")
         last_act = r.get("last_action_iso") or r.get("last_action_on", "-")
-        ci = r.get("ci_summary") or {}
-        if ci.get("total"):
-            ci_cell = (
-                f"{ci.get('failed', 0)} fail / {ci.get('passed', 0)} pass / "
-                f"{ci.get('pending', 0)} queued ({ci['total']})"
-            )
-        else:
-            ci_cell = "-"
+        bucket = r.get("pr_bucket") or classify_pr_bucket(r.get("days_open"))
         lines.append(
-            f"| [{r['pr_id']}]({r['url']}) | {r['daily_change']} | `@{r['author']}` | "
-            f"{last_act} | {ci_cell} | **{r['category']}** | "
+            f"| [{r['pr_id']}]({r['url']}) | {bucket} | {r['daily_change']} | `@{r['author']}` | "
+            f"{last_act} | **{r['category']}** | "
             f"{safe_owner} | {safe_status} |"
         )
     return "\n".join(lines) + "\n"
@@ -2040,7 +2064,7 @@ def build_markdown_summary(snap: dict) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Automated Daily Stale External PRs Fetcher, Excel & Dashboard Generator."
+        description="Automated Daily External PRs (New <14d & Stale 14-100d) Fetcher & Excel Generator."
     )
     parser.add_argument("--repo", default=DEFAULT_REPO, help="GitHub owner/repo")
     parser.add_argument(
@@ -2052,7 +2076,13 @@ def main() -> int:
         "--min-age-days",
         type=int,
         default=DEFAULT_MIN_AGE_DAYS,
-        help="Minimum PR age in days to flag as stale (default: 5)",
+        help="Minimum PR age in days to include (default: 0 for New <14d + Stale 14-100d)",
+    )
+    parser.add_argument(
+        "--max-age-days",
+        type=int,
+        default=DEFAULT_MAX_AGE_DAYS,
+        help="Maximum PR age in days to include (default: 100; 0 disables upper limit)",
     )
     parser.add_argument(
         "--min-inactive-days",
@@ -2116,6 +2146,7 @@ def main() -> int:
         tz,
         label=args.label,
         min_age_days=args.min_age_days,
+        max_age_days=args.max_age_days,
         include_drafts=args.include_drafts,
         exclude_quad=args.exclude_quad,
     )
@@ -2159,13 +2190,35 @@ def main() -> int:
 
     # Step 4: Generate Master Multi-Day Excel + Standalone Daily Excel
     master_xlsx = args.output_dir / "stale_pr_master_tracker.xlsx"
+    new_pr_rows = [
+        r for r in rows
+        if (r.get("pr_bucket") or classify_pr_bucket(r.get("days_open"))) == "New PR"
+    ]
+    stale_pr_rows = [
+        r for r in rows
+        if (r.get("pr_bucket") or classify_pr_bucket(r.get("days_open"))) != "New PR"
+    ]
     latest_s_xml, latest_s_rels = build_snapshot_sheet(today_snap, selected=True)
+    new_s_xml, new_s_rels = build_snapshot_sheet(
+        today_snap,
+        selected=False,
+        rows_override=new_pr_rows,
+        title_prefix="New External PRs (Under 14 Days)",
+    )
+    stale_s_xml, stale_s_rels = build_snapshot_sheet(
+        today_snap,
+        selected=False,
+        rows_override=stale_pr_rows,
+        title_prefix="Stale External PRs (14-100 Days)",
+    )
     summary_s_xml = build_summary_sheet(today_snap, all_snaps)
     diff_s_xml, diff_s_rels = build_diff_sheet(today_snap, prev_snap)
     combined_s_xml, combined_s_rels = build_all_combined_sheet(all_snaps)
 
     master_sheets: list[tuple[str, str, str | None]] = [
         ("Latest Report", latest_s_xml, latest_s_rels),
+        ("New PRs (Under 14d)", new_s_xml, new_s_rels),
+        ("Stale PRs (14-100d)", stale_s_xml, stale_s_rels),
         ("Summary & Reviewer Queue", summary_s_xml, None),
         ("Day-over-Day Changes", diff_s_xml, diff_s_rels),
         ("All Days Combined", combined_s_xml, combined_s_rels),
@@ -2179,7 +2232,9 @@ def main() -> int:
     daily_xlsx = daily_dir / f"stale_pr_report_{date_slug}.xlsx"
     latest_alias_xlsx = args.output_dir / "stale_pr_report_latest.xlsx"
     daily_sheets: list[tuple[str, str, str | None]] = [
-        ("Stale External PRs", latest_s_xml, latest_s_rels),
+        ("All External PRs", latest_s_xml, latest_s_rels),
+        ("New PRs (Under 14d)", new_s_xml, new_s_rels),
+        ("Stale PRs (14-100d)", stale_s_xml, stale_s_rels),
         ("Summary & Reviewer Queue", summary_s_xml, None),
         ("Day-over-Day Changes", diff_s_xml, diff_s_rels),
     ]

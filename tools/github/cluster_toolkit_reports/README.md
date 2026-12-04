@@ -1,6 +1,6 @@
 # Cluster Toolkit Unified Reports Dashboard
 
-Automates the weekday (Monday–Friday, 5:00 PM Asia/Kolkata / 11:30 UTC)
+Automates the daily (Monday–Sunday, all 7 days, 5:00 PM Asia/Kolkata / 11:30 UTC)
 **Cluster Toolkit Reports** suite for `GoogleCloudPlatform/cluster-toolkit`
 using only the Python 3 standard library (zero third-party dependencies).
 
@@ -8,14 +8,14 @@ using only the Python 3 standard library (zero third-party dependencies).
 
 1. **Overview** — Cross-report KPIs and single-click navigation across PR triage,
    Code Scanning, and Security Vulnerabilities.
-2. **External PRs (5+ Days Old)** — Tracks open non-draft external PRs that are
-   5 days old or older with enhanced status descriptions, full paginated live CI
-   check runs (GitHub Actions, Google Cloud Build, Google CLA, and commit
-   statuses), standardized `YYYY-MM-DD` dates with a compact calendar picker,
-   inline Daily Chat Alert, streamlined 13-column multi-sheet Excel tracker
-   (`.xlsx`) with a one-click `Download Excel` button, and a 5-tab **Deep PR
-   Inspector** featuring Overview, all live CI tests, nested inline code-review
-   comments, conversation comments, commits, and changed files.
+2. **External PRs (`New < 14d` & `Stale 14–100d`)** — Tracks open non-draft
+   external PRs classified into **New PRs** (`< 14 days`) and **Stale PRs**
+   (`14–100 days`), showing only failed **Required** checks in the main table
+   column, full paginated CI check runs with `Required` labels inside each PR's
+   drawer, standardized `YYYY-MM-DD` dates with a compact calendar picker,
+   grouped Daily Chat Alert, streamlined 13-column multi-sheet Excel tracker
+   (`.xlsx`) with dedicated `New PRs (Under 14d)` and `Stale PRs (14-100d)` tabs
+   plus a one-click `Download Excel` button, and a 5-tab **Deep PR Inspector**.
 3. **Code Scanning Alerts (CodeQL)** — Full historical alert reconstruction
    (open, fixed, and dismissed timestamps) with a compact calendar picker
    showing the exact alerts open on any chosen day.
@@ -56,15 +56,16 @@ using only the Python 3 standard library (zero third-party dependencies).
 
 ## Daily GitHub Actions Triggering
 
-GitHub Actions only runs `on: schedule` (`cron: "30 11 * * 1-5"`, Monday–Friday
-5:00 PM Asia/Kolkata) from the repository's **default branch** (`develop` or
-`main`). Once merged into the default branch:
+GitHub Actions only runs `on: schedule` (`cron: "30 11 * * *"`, every day
+Monday–Sunday at 5:00 PM Asia/Kolkata) from the repository's **default branch**
+(`develop` or `main`). Once merged into the default branch:
 
-1. The workflow triggers automatically every weekday (Mon–Fri) at `11:30 UTC`
+1. The workflow triggers automatically every day (Mon–Sun) at `11:30 UTC`
    (`5:00 PM Asia/Kolkata`).
-2. It collects open 5d+ external PRs, builds the cleaned 13-column Excel tracker
-   and daily text report, fetches all paginated CI checks + CodeQL + SBOM/OSV
-   CVEs, writes the GitHub Step Summary, and uploads the HTML/Excel/report
+2. It collects open external PRs (`New < 14d` and `Stale 14–100d`), builds the
+   cleaned 13-column Excel tracker (`New PRs (Under 14d)` & `Stale PRs (14-100d)`
+   tabs) and daily text report, fetches live Required status checks + CodeQL +
+   SBOM/OSV CVEs, writes the GitHub Step Summary, and uploads the HTML/Excel/report
    artifacts.
 3. If `REPORTS_PAGES_REMOTE` and `REPORTS_PAGES_TOKEN` are configured in
    repository Settings → Secrets and variables → Actions, the workflow also
