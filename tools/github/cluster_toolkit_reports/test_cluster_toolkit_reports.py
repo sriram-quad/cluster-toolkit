@@ -703,3 +703,47 @@ def test_gemini_auto_verify_detects_unreviewed_and_excludes_merge_noise():
     assert res_ok["verdict_code"] == "gemini_ok"
     assert res_ok["score"] == 100
     assert res_ok["unreviewed_commits_count"] == 0
+
+
+def test_verify_ghsa_for_package_matches_dependabot_scope():
+    # Go subpackage advisory should not match parent module SBOM entry
+    subpkg_adv = {
+        "type": "reviewed",
+        "severity": "high",
+        "withdrawn_at": None,
+        "vulnerabilities": [
+            {
+                "package": {
+                    "ecosystem": "go",
+                    "name": "github.com/klauspost/compress/zstd",
+                },
+                "first_patched_version": "1.20.2",
+            }
+        ],
+    }
+    ok, sev, fix = brd.verify_ghsa_for_package(
+        subpkg_adv, "Go", "github.com/klauspost/compress"
+    )
+    assert ok is False
+    assert sev is None and fix is None
+
+    # Exact PyPI reviewed advisory returns GitHub's authoritative severity and patched version
+    pypi_adv = {
+        "type": "reviewed",
+        "severity": "low",
+        "withdrawn_at": None,
+        "vulnerabilities": [
+            {
+                "package": {"ecosystem": "pip", "name": "ansible-core"},
+                "first_patched_version": "2.16.14rc1",
+            }
+        ],
+    }
+    ok2, sev2, fix2 = brd.verify_ghsa_for_package(pypi_adv, "PyPI", "ansible_core")
+    assert ok2 is True
+    assert sev2 == "Low"
+    assert fix2 == "2.16.14rc1"
+
+    # Withdrawn and unreviewed advisories are skipped
+    assert brd.verify_ghsa_for_package({**pypi_adv, "withdrawn_at": "2026-12-01T00:00:00Z"}, "PyPI", "ansible-core")[0] is False
+    assert brd.verify_ghsa_for_package({**pypi_adv, "type": "unreviewed"}, "PyPI", "ansible-core")[0] is False

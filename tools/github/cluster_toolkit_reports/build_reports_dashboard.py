@@ -169,6 +169,60 @@ def http_json_paginated(
     return out
 
 
+def _norm_pkg_name(ecosystem: str, name: str) -> str:
+    """Normalize package names (PEP 503 for PyPI/pip, exact lowercase otherwise)."""
+    cleaned = (name or "").strip().lower()
+    if (ecosystem or "").strip().lower() in {"pypi", "pip"}:
+        return re.sub(r"[-_.]+", "-", cleaned)
+    return cleaned
+
+
+def verify_ghsa_for_package(
+    ghsa_adv: dict | None, ecosystem: str, pkg_name: str
+) -> tuple[bool, str | None, str | None]:
+    """Verify a GitHub Security Advisory matches an SBOM package like Dependabot.
+
+    Rejects withdrawn or unreviewed advisories and Go/ecosystem subpackage
+    mismatches (e.g., `pkg/zstd` vs root module `pkg`), and returns GitHub's
+    authoritative severity and patched version string when matched.
+    """
+    if not isinstance(ghsa_adv, dict) or not ghsa_adv:
+        return True, None, None
+    if ghsa_adv.get("withdrawn_at"):
+        return False, None, None
+    adv_type = (ghsa_adv.get("type") or "").strip().lower()
+    if adv_type and adv_type != "reviewed":
+        return False, None, None
+
+    target_norm = _norm_pkg_name(ecosystem, pkg_name)
+    vulns = ghsa_adv.get("vulnerabilities") or []
+    matched_fixes: list[str] = []
+    gh_pkgs: list[str] = []
+    for item in vulns:
+        pkg = item.get("package") or {}
+        p_norm = _norm_pkg_name(pkg.get("ecosystem") or "", pkg.get("name") or "")
+        if p_norm:
+            gh_pkgs.append(p_norm)
+            if p_norm == target_norm:
+                fpv = (item.get("first_patched_version") or "").strip()
+                if fpv and fpv not in matched_fixes:
+                    matched_fixes.append(fpv)
+    if gh_pkgs and target_norm not in gh_pkgs:
+        return False, None, None
+
+    sev_raw = (ghsa_adv.get("severity") or "").strip().lower()
+    sev_map = {
+        "critical": "Critical",
+        "high": "High",
+        "moderate": "Medium",
+        "medium": "Medium",
+        "low": "Low",
+    }
+    gh_sev = sev_map.get(sev_raw)
+    gh_fix = ", ".join(matched_fixes) if matched_fixes else None
+    return True, gh_sev, gh_fix
+
+
 def fetch_dependabot_alerts(
     repo: str, gh_headers: dict[str, str]
 ) -> tuple[list[dict], list[dict]] | None:
@@ -591,22 +645,61 @@ def fetch_security_snapshot(
                 if det:
                     vuln_details[vid] = det
 
-        # Match GitHub Dependabot: require a GitHub Advisory (GHSA-*) and deduplicate per (GHSA, SPDXID).
+        # Fetch official GitHub Global Advisory records for every candidate GHSA-* so
+        # package scope (e.g. Go subpackages), withdrawn status, and severity match GitHub 1-to-1.
+        candidate_ghsas: set[str] = set()
+        for det in vuln_details.values():
+            for alias in [det.get("id") or ""] + list(det.get("aliases") or []):
+                if str(alias).startswith("GHSA-"):
+                    candidate_ghsas.add(str(alias))
+
+        ghsa_records: dict[str, dict] = {}
+
+        def fetch_ghsa(ghsa_id: str) -> tuple[str, dict | None]:
+            try:
+                url = f"https://api.github.com/advisories/{urllib.parse.quote(ghsa_id)}"
+                return ghsa_id, http_json(url, gh_headers)
+            except Exception:  # pylint: disable=broad-except
+                return ghsa_id, None
+
+        if candidate_ghsas:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+                for ghsa_id, adv in pool.map(fetch_ghsa, sorted(candidate_ghsas)):
+                    if isinstance(adv, dict):
+                        ghsa_records[ghsa_id] = adv
+
+        # Match GitHub Dependabot: require a reviewed GitHub Advisory (GHSA-*) whose
+        # exact package matches the SBOM entry, and deduplicate per (GHSA, SPDXID).
         dedup_map: dict[tuple[str, str], dict] = {}
         sev_rank = {"Critical": 4, "High": 3, "Medium": 2, "Low": 1}
         for entry in pkg_entries:
             for vid in purl_to_vids.get(entry["purl"], []):
                 det = vuln_details.get(vid) or {}
+                if det.get("withdrawn"):
+                    continue
                 aliases = [vid] + list(det.get("aliases") or [])
                 ghsas = sorted({a for a in aliases if a.startswith("GHSA-")})
                 if not ghsas:
                     continue
+                ghsa_id = ghsas[0]
+                ghsa_adv = ghsa_records.get(ghsa_id)
+                ok_pkg, gh_sev, gh_fix = verify_ghsa_for_package(
+                    ghsa_adv, entry["ecosystem"], entry["name"]
+                )
+                if not ok_pkg:
+                    continue
                 cves = sorted({a for a in aliases if a.startswith("CVE-")})
-                canonical = cves[0] if cves else ghsas[0]
-                key = (ghsas[0], entry["spdx_id"])
-                sev, score = parse_cvss_score(det)
-                fixed_ver = extract_fixed_version(det, entry["name"])
-                summary = (det.get("summary") or "").strip()
+                if ghsa_adv and ghsa_adv.get("cve_id") and ghsa_adv["cve_id"] not in cves:
+                    cves.insert(0, ghsa_adv["cve_id"])
+                canonical = cves[0] if cves else ghsa_id
+                key = (ghsa_id, entry["spdx_id"])
+                osv_sev, score = parse_cvss_score(det)
+                sev = gh_sev or osv_sev
+                fixed_ver = gh_fix or extract_fixed_version(det, entry["name"])
+                summary = (
+                    ((ghsa_adv or {}).get("summary") or "").strip()
+                    or (det.get("summary") or "").strip()
+                )
                 if not summary:
                     lines = (det.get("details") or "").strip().splitlines()
                     summary = (
@@ -614,7 +707,7 @@ def fetch_security_snapshot(
                         if lines
                         else f"Vulnerability {canonical} in {entry['name']}"
                     )
-                adv_url = f"https://github.com/advisories/{ghsas[0]}"
+                adv_url = f"https://github.com/advisories/{ghsa_id}"
 
                 existing = dedup_map.get(key)
                 if not existing:
@@ -622,7 +715,7 @@ def fetch_security_snapshot(
                         "id": canonical,
                         "primary_osv_id": vid,
                         "cve": cves[0] if cves else "",
-                        "ghsa": ghsas[0],
+                        "ghsa": ghsa_id,
                         "aliases": sorted(set(aliases)),
                         "ecosystem": entry["ecosystem"],
                         "package": entry["name"],
@@ -632,13 +725,18 @@ def fetch_security_snapshot(
                         "cvss": score,
                         "summary": summary,
                         "details": (det.get("details") or "").strip()[:500],
-                        "published_on": (det.get("published") or "")[:10],
+                        "published_on": (
+                            ((ghsa_adv or {}).get("published_at") or "")
+                            or (det.get("published") or "")
+                        )[:10],
                         "url": adv_url,
                         "source": vuln_source,
                     }
                 else:
                     existing["aliases"] = sorted(set(existing["aliases"] + aliases))
-                    if sev_rank.get(sev, 0) > sev_rank.get(existing["severity"], 0):
+                    if gh_sev:
+                        existing["severity"] = gh_sev
+                    elif sev_rank.get(sev, 0) > sev_rank.get(existing["severity"], 0):
                         existing["severity"] = sev
                     if existing["fixed_version"] == "Check advisory" and fixed_ver != "Check advisory":
                         existing["fixed_version"] = fixed_ver
