@@ -73,6 +73,26 @@ Monday–Sunday at 5:00 PM Asia/Kolkata) from the repository's **default branch*
    and daily report (`stale_pr_chat_alert_latest.txt`) live to GitHub Pages
    automatically.
 
+GitHub does not guarantee the start time of scheduled workflows; a run can
+begin minutes or hours after the cron time.
+
+## More Than One Publisher
+
+Each publish replaces the whole Pages branch. If more than one scheduler
+publishes the same site (for example this workflow plus a workstation timer),
+`shared_state.py` keeps them consistent by reading the data embedded in the
+already-published `index.html` before building:
+
+- **History:** dates missing locally are added; when both sides have the same
+  date, the snapshot generated later is kept. A late run therefore cannot
+  remove a day another publisher recorded.
+- **Code Scanning:** the copy read most recently from GitHub is kept
+  (`code_scanning.fetched_at`). A publisher whose token cannot read the Code
+  Scanning API reuses that copy instead of restoring older alerts.
+
+If the published branch exists but cannot be read, publishing stops with an
+error instead of overwriting it.
+
 ## Local Usage
 
 ```bash

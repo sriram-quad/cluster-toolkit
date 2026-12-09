@@ -92,6 +92,19 @@ jobs:
         restore-keys: |
           ctk-unified-reports-
 
+    # [SHARED HISTORY]
+    # Another publisher may have updated the same Pages site since this job last
+    # ran. Merge its history and Code Scanning data first so a late or partial
+    # run never erases days, or restores older alerts, when it publishes.
+    - name: Merge already-published history (optional)
+      if: github.event_name != 'pull_request'
+      env:
+        REPORTS_PAGES_REMOTE: ${{ vars.REPORTS_PAGES_REMOTE || '' }}
+        REPORTS_PAGES_TOKEN: ${{ secrets.REPORTS_PAGES_TOKEN }}
+      run: |
+        python3 tools/github/cluster_toolkit_reports/shared_state.py \
+          --output-dir cluster_toolkit_reports
+
     # [STEP 1: EXTERNAL PRS (NEW <14D & STALE 14-100D) & EXCEL TRACKER]
     - name: Collect External PRs Snapshot and Excel Tracker
       env:

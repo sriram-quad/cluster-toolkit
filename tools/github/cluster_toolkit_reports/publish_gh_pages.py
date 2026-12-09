@@ -36,6 +36,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from build_reports_dashboard import DEFAULT_REPO, build_reports_dashboard  # noqa: E402
+import shared_state  # noqa: E402
 
 
 def stage_pages_directory(
@@ -68,7 +69,22 @@ def publish_reports_site(
     git_name: str = "cluster-toolkit-reports-bot",
     git_email: str = "cluster-toolkit-reports-bot@users.noreply.github.com",
 ) -> None:
-    """Build (optional) and force-push an orphan GitHub Pages deployment branch."""
+    """Build (optional) and force-push an orphan GitHub Pages deployment branch.
+
+    The push replaces the whole branch, so the already-published history and
+    Code Scanning data are merged in first. If that published state exists but
+    cannot be read, this raises instead of overwriting it.
+    """
+    push_token = (
+        os.environ.get("REPORTS_PAGES_TOKEN")
+        or os.environ.get("GH_PAGES_TOKEN")
+        or ""
+    ).strip()
+    merged = shared_state.pull_shared_state(
+        output_dir, remote_url, branch=branch, token=push_token
+    )
+    print(f"Shared state merged before publish: {json.dumps(merged)}")
+
     master_xlsx = output_dir / "stale_pr_master_tracker.xlsx"
     chat_report = output_dir / "stale_pr_chat_alert_latest.txt"
     excel_url = "./stale_pr_master_tracker.xlsx" if master_xlsx.exists() else ""
@@ -105,11 +121,6 @@ def publish_reports_site(
         git("config", "user.email", git_email)
         git("add", "-A")
         git("commit", "-m", f"chore(pages): update Cluster Toolkit Reports ({latest_date})")
-        push_token = (
-            os.environ.get("REPORTS_PAGES_TOKEN")
-            or os.environ.get("GH_PAGES_TOKEN")
-            or ""
-        ).strip()
         if push_token and remote_url.startswith("https://"):
             b64_auth = base64.b64encode(
                 f"x-access-token:{push_token}".encode("utf-8")

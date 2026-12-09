@@ -428,6 +428,7 @@ def fetch_security_snapshot(
     now_date = now_local.date()
 
     cs_fallback: dict | None = None
+    cs_live_ok = True
     try:
         cs_main = http_json(
             f"https://api.github.com/repos/{repo}/code-scanning/alerts?state=open&ref=refs/heads/main&per_page=100",
@@ -454,6 +455,7 @@ def fetch_security_snapshot(
             f"[warn] Code Scanning API unavailable ({exc}); keeping cached CodeQL alerts.",
             file=sys.stderr,
         )
+        cs_live_ok = False
         cs_main, cs_dev, cs_fixed, cs_dismissed, analyses = [], [], [], [], []
         if cached_security and cached_security.get("code_scanning"):
             cs_fallback = cached_security["code_scanning"]
@@ -763,6 +765,13 @@ def fetch_security_snapshot(
         "fixed_count": sum(1 for r in all_cs if r["state"] == "fixed"),
         "latest_analysis_at": (
             latest_at[:16].replace("T", " ") + " UTC" if latest_at else ""
+        ),
+        # Only a successful live read counts as fresh; an empty fallback must not
+        # look newer than real data another publisher fetched earlier.
+        "fetched_at": (
+            dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+            if cs_live_ok
+            else ""
         ),
         "source": "GitHub Code Scanning API (CodeQL)",
         "alerts": open_cs,

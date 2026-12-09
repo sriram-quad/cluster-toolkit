@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_reports_dashboard as brd  # noqa: E402
 import gemini_auto_verify as gav  # noqa: E402
 import publish_gh_pages as pages  # noqa: E402
+import shared_state  # noqa: E402
 import stale_pr_collector as collector  # noqa: E402
 
 
@@ -747,3 +748,124 @@ def test_verify_ghsa_for_package_matches_dependabot_scope():
     # Withdrawn and unreviewed advisories are skipped
     assert brd.verify_ghsa_for_package({**pypi_adv, "withdrawn_at": "2026-12-01T00:00:00Z"}, "PyPI", "ansible-core")[0] is False
     assert brd.verify_ghsa_for_package({**pypi_adv, "type": "unreviewed"}, "PyPI", "ansible-core")[0] is False
+
+
+def _published_html(payload: dict) -> str:
+    body = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
+    return f"<html><script>\n    const DATA = {body};\n    const X = 1;\n</script></html>\n"
+
+
+def test_shared_state_parse_and_merge_history(tmp_path: Path):
+    payload = {
+        "snapshots": [
+            {"date": "2026-12-05", "generated_epoch": 100, "rows": [{"number": 1}]},
+            {"date": "2026-12-06", "generated_epoch": 300, "rows": [{"number": 2}]},
+            {"date": "2026-12-07", "generated_epoch": 50, "rows": [{"number": 3}]},
+            {"date": "../evil", "generated_epoch": 999, "rows": []},
+        ],
+        "security": {"code_scanning": {"open_count": 10}},
+    }
+    parsed = shared_state.parse_published_state(_published_html(payload))
+    assert [s["date"] for s in parsed["snapshots"]][:3] == [
+        "2026-12-05",
+        "2026-12-06",
+        "2026-12-07",
+    ]
+    try:
+        shared_state.parse_published_state("<html>no payload</html>")
+    except shared_state.SharedStateError:
+        pass
+    else:
+        raise AssertionError("expected SharedStateError")
+
+    hist = tmp_path / "history"
+    hist.mkdir()
+    # Local copy lacks 12-05, has an older 12-06 and a newer 12-07.
+    (hist / "2026-12-06.json").write_text(
+        json.dumps({"date": "2026-12-06", "generated_epoch": 200, "rows": []}),
+        encoding="utf-8",
+    )
+    (hist / "2026-12-07.json").write_text(
+        json.dumps({"date": "2026-12-07", "generated_epoch": 500, "rows": [{"number": 9}]}),
+        encoding="utf-8",
+    )
+    written = shared_state.merge_history(hist, parsed["snapshots"])
+    assert written == ["2026-12-05", "2026-12-06"]
+    assert sorted(p.name for p in hist.iterdir()) == [
+        "2026-12-05.json",
+        "2026-12-06.json",
+        "2026-12-07.json",
+    ]
+    kept = json.loads((hist / "2026-12-07.json").read_text(encoding="utf-8"))
+    assert kept["rows"] == [{"number": 9}]
+    replaced = json.loads((hist / "2026-12-06.json").read_text(encoding="utf-8"))
+    assert replaced["generated_epoch"] == 300
+
+
+def test_shared_state_merge_security_keeps_freshest_code_scanning(tmp_path: Path):
+    cache = tmp_path / "reports_cache"
+    published = {
+        "code_scanning": {"open_count": 10, "fetched_at": "2026-12-09 11:32 UTC"},
+        "vulnerabilities": {"open_count": 1},
+    }
+    # No local cache yet: published data is adopted as-is.
+    assert shared_state.merge_security(cache, published) is True
+    path = cache / "security_snapshot.json"
+    assert json.loads(path.read_text(encoding="utf-8"))["code_scanning"]["open_count"] == 10
+
+    # Local cache only knows an older analysis time and has its own vulnerabilities.
+    path.write_text(
+        json.dumps(
+            {
+                "code_scanning": {"open_count": 11, "latest_analysis_at": "2026-12-03 04:57 UTC"},
+                "vulnerabilities": {"open_count": 7},
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert shared_state.merge_security(cache, published) is True
+    merged = json.loads(path.read_text(encoding="utf-8"))
+    assert merged["code_scanning"]["open_count"] == 10
+    assert merged["vulnerabilities"]["open_count"] == 7
+
+    # Published data that is older than the local copy is ignored.
+    stale = {"code_scanning": {"open_count": 99, "fetched_at": "2026-12-01 00:00 UTC"}}
+    assert shared_state.merge_security(cache, stale) is False
+    assert json.loads(path.read_text(encoding="utf-8"))["code_scanning"]["open_count"] == 10
+    assert shared_state.merge_security(cache, {"vulnerabilities": {}}) is False
+
+
+def test_shared_state_pull_from_published_branch(tmp_path: Path):
+    import subprocess
+
+    site = tmp_path / "site"
+    site.mkdir()
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(site), *args], check=True, capture_output=True)
+
+    git("init", "-b", "gh-pages")
+    git("config", "user.name", "test")
+    git("config", "user.email", "test@example.com")
+    payload = {
+        "snapshots": [{"date": "2026-12-05", "generated_epoch": 100, "rows": []}],
+        "security": {
+            "code_scanning": {"open_count": 10, "fetched_at": "2026-12-09 11:32 UTC"}
+        },
+    }
+    (site / "index.html").write_text(_published_html(payload), encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-m", "publish")
+
+    out = tmp_path / "out"
+    result = shared_state.pull_shared_state(out, str(site))
+    assert result == {
+        "published": True,
+        "history_dates_merged": ["2026-12-05"],
+        "code_scanning_adopted": True,
+    }
+    assert (out / "history" / "2026-12-05.json").exists()
+    assert (out / "reports_cache" / "security_snapshot.json").exists()
+
+    # A branch that was never published is not an error.
+    assert shared_state.fetch_published_state(str(site), branch="not-published") is None
