@@ -506,6 +506,127 @@ def classify_pr_bucket(
     return "Stale PR"
 
 
+# Required status checks per target branch. Used when the live branch rules
+# cannot be read; `fetch_required_checks` replaces these with GitHub's own list.
+DEFAULT_REQUIRED_CHECKS: dict[str, list[str]] = {
+    "develop": [
+        "cla/google",
+        "multi-approvers / multi-approvers",
+        "PR-validation (hpc-toolkit-dev)",
+        "pre-commit",
+        "pre-commit-highest-dependencies",
+        "PR-Go-1-26-build-test (hpc-toolkit-dev)",
+    ],
+    "main": [
+        "cla/google",
+        "multi-approvers / multi-approvers",
+        "PR-validation (hpc-toolkit-dev)",
+        "pre-commit",
+        "pre-commit-highest-dependencies",
+        "PR-Go-1-26-build-test (hpc-toolkit-dev)",
+        "pr-label-validation",
+    ],
+}
+
+
+def fetch_required_checks(
+    client: GitHubClient, repo: str, branches: set[str]
+) -> dict[str, list[str]]:
+    """Read required status check names per branch from GitHub branch rules."""
+    result: dict[str, list[str]] = {
+        k: list(v) for k, v in DEFAULT_REQUIRED_CHECKS.items()
+    }
+    for branch in sorted({b.strip() for b in branches if b and b.strip()}):
+        url = (
+            f"https://api.github.com/repos/{repo}/rules/branches/"
+            f"{urllib.parse.quote(branch, safe='')}"
+        )
+        try:
+            rules = client.get_json(url, use_cache=True)
+        except Exception:  # pylint: disable=broad-except
+            continue
+        if not isinstance(rules, list):
+            continue
+        ctxs: list[str] = []
+        seen: set[str] = set()
+        for rule in rules:
+            if not isinstance(rule, dict) or rule.get("type") != "required_status_checks":
+                continue
+            for item in (rule.get("parameters") or {}).get("required_status_checks") or []:
+                ctx = (item.get("context") or "").strip()
+                if ctx and ctx.lower() not in seen:
+                    seen.add(ctx.lower())
+                    ctxs.append(ctx)
+        if ctxs:
+            result[branch] = ctxs
+    return result
+
+
+def required_failed_checks(
+    row: dict, required_map: dict[str, list[str]] | None = None
+) -> list[str]:
+    """Return the failed checks on a PR row that are required for its target branch."""
+    if required_map is None and isinstance(row.get("required_failed"), list):
+        return list(row["required_failed"])
+    rmap = required_map or DEFAULT_REQUIRED_CHECKS
+    base = str(row.get("base_branch") or "develop")
+    ctxs = rmap.get(base) or rmap.get("develop") or []
+    required = {c.strip().lower() for c in ctxs}
+    failed = (row.get("ci_summary") or {}).get("failed_names") or []
+    return sorted(n for n in failed if str(n).strip().lower() in required)
+
+
+def _reviewer_names(listed: object, joined: object) -> list[str]:
+    raw = listed if isinstance(listed, list) else str(joined or "").split(",")
+    names: list[str] = []
+    for item in raw:
+        name = str(item or "").strip().lstrip("@").strip()
+        if name and name != "-":
+            names.append(name)
+    return names
+
+
+def reviewer_slots(row: dict) -> list[tuple[str, str]]:
+    """List a PR's reviewers as (name, status), approvers first, without repeats."""
+    groups = [
+        (_reviewer_names(row.get("approved_list"), row.get("approvals")), "Approved"),
+        (
+            _reviewer_names(row.get("changes_req_list"), row.get("changes_requested")),
+            "Changes / comments",
+        ),
+        (
+            _reviewer_names(row.get("pending_list"), row.get("pending_reviewers")),
+            "Pending review",
+        ),
+    ]
+    slots: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for names, status in groups:
+        for name in names:
+            if name.lower() in seen:
+                continue
+            seen.add(name.lower())
+            slots.append((name, status))
+    return slots
+
+
+def reviewer_cell(slots: list[tuple[str, str]], index: int) -> str:
+    """Format one reviewer slot as 'Name: ...' / 'Status: ...' lines."""
+    if index >= len(slots):
+        return "-"
+    name, status = slots[index]
+    text = f"Name: {name}\nStatus: {status}"
+    extra = len(slots) - 2
+    if index == 1 and extra > 0:
+        text += f"\n(+{extra} more reviewer{'s' if extra > 1 else ''})"
+    return text
+
+
+def strip_ci_tail(status: object) -> str:
+    """Drop the trailing 'CI checks: ...' sentence from a status description."""
+    return re.sub(r"\s*CI checks:.*$", "", str(status or ""), flags=re.IGNORECASE).strip()
+
+
 def filter_stale_candidates(
     all_pulls: list[dict],
     now_local: dt.datetime,
@@ -1296,7 +1417,7 @@ def build_snapshot_sheet(
     rows_override: list[dict] | None = None,
     title_prefix: str = "External PRs Report",
 ) -> tuple[str, str | None]:
-    """[REPORT GEN] Build 13-column styled PR worksheet with frozen header & AutoFilter."""
+    """[REPORT GEN] Build the 11-column styled PR worksheet with frozen header & AutoFilter."""
     rows = snap.get("rows", []) if rows_override is None else rows_override
     repo = snap.get("repo", DEFAULT_REPO)
     date_str = snap.get("date", "")
@@ -1312,19 +1433,17 @@ def build_snapshot_sheet(
     stale_cnt = len(rows) - new_cnt
 
     headers = [
-        ("PR ID", 10),
-        ("Title", 48),
-        ("Author", 18),
+        ("PR & Author", 24),
+        ("Title & Description", 70),
+        ("Status", 25),
+        ("Required Checks", 38),
+        ("Next Owner", 28),
+        ("Reviewer-1", 30),
+        ("Reviewer-2", 30),
         ("Contributor Type", 16),
         ("Created On", 15),
         ("Last Action Taken On", 22),
         ("Merge / CI State", 22),
-        ("Action Category", 25),
-        ("Next Action Owner", 28),
-        ("Approved By", 24),
-        ("Changes / Comments By", 26),
-        ("Pending Reviewers", 26),
-        ("Detailed Status", 68),
     ]
     num_cols = len(headers)
     last_col = col_letter(num_cols)
@@ -1382,25 +1501,41 @@ def build_snapshot_sheet(
             )
             rel_links.append((rid, url))
 
-        status_txt = item.get("status", "")
+        status_txt = strip_ci_tail(item.get("status", ""))
         title_str = item.get("title", "")
-        est_lines = max(1, (len(status_txt) // 62) + 1, (len(title_str) // 44) + 1)
+        author_str = item.get("author", "")
+        pr_author = f"{item.get('pr_id', '')} - {author_str}" if author_str else item.get("pr_id", "")
+        title_desc = f"{title_str}\n{status_txt}" if status_txt else title_str
+        req_failed = required_failed_checks(item)
+        req_txt = (
+            f"{len(req_failed)} required failed:\n" + "\n".join(req_failed)
+            if req_failed
+            else "-"
+        )
+        slots = reviewer_slots(item)
+        rev1 = reviewer_cell(slots, 0)
+        rev2 = reviewer_cell(slots, 1)
+        est_lines = max(
+            1,
+            (len(status_txt) // 64) + (len(title_str) // 64) + 2,
+            len(req_failed) + 1 if req_failed else 1,
+            rev1.count("\n") + 1,
+            rev2.count("\n") + 1,
+        )
         row_ht = max(26, est_lines * 15 + 8)
 
         vals = [
-            (item.get("pr_id", ""), s_lnk),
-            (title_str, s_wrap),
-            (item.get("author", ""), s_txt),
+            (pr_author, s_lnk),
+            (title_desc, s_wrap),
+            (cat, CATEGORY_STYLE_MAP.get(cat, s_ctr)),
+            (req_txt, s_wrap),
+            (item.get("waiting_on", "-"), s_wrap),
+            (rev1, s_wrap),
+            (rev2, s_wrap),
             (item.get("contributor_type", "External"), s_ctr),
             (item.get("created_on", ""), s_ctr),
             (item.get("last_action_on", ""), s_ctr),
             (mci, MERGE_CI_STYLE_MAP.get(mci, s_ctr)),
-            (cat, CATEGORY_STYLE_MAP.get(cat, s_ctr)),
-            (item.get("waiting_on", "-"), s_wrap),
-            (item.get("approvals", "-"), s_wrap),
-            (item.get("changes_requested", "-"), s_wrap),
-            (item.get("pending_reviewers", "-"), s_wrap),
-            (status_txt, s_wrap),
         ]
         sheet_rows.append(
             f'<row r="{r}" ht="{row_ht}" customHeight="1">'
@@ -2171,6 +2306,13 @@ def main() -> int:
     # Step 3: Compute day-over-day changes and check merged/closed PRs
     apply_day_over_day_diff(rows, prev_snap)
     resolved = check_resolved_prs(client, args.repo, prev_snap, open_numbers, tz)
+
+    # Record which failed checks are required, using GitHub's branch rules.
+    required_map = fetch_required_checks(
+        client, args.repo, {str(r.get("base_branch") or "develop") for r in rows}
+    )
+    for row in rows:
+        row["required_failed"] = required_failed_checks(row, required_map)
 
     today_snap = {
         "date": date_slug,

@@ -13,7 +13,7 @@ using only the Python 3 standard library (zero third-party dependencies).
    (`14–100 days`), showing only failed **Required** checks in the main table
    column, full paginated CI check runs with `Required` labels inside each PR's
    drawer, standardized `YYYY-MM-DD` dates with a compact calendar picker,
-   grouped Daily Chat Alert, streamlined 13-column multi-sheet Excel tracker
+   grouped Daily Chat Alert, streamlined 11-column multi-sheet Excel tracker
    (`.xlsx`) with dedicated `New PRs (Under 14d)` and `Stale PRs (14-100d)` tabs
    plus a one-click `Download Excel` button, and a 5-tab **Deep PR Inspector**.
 3. **Code Scanning Alerts (CodeQL)** — Full historical alert reconstruction
@@ -39,7 +39,7 @@ using only the Python 3 standard library (zero third-party dependencies).
 ## Outputs Generated
 
 - `reports_dashboard.html` — Self-contained interactive HTML dashboard (Executive Light and Dark themes).
-- `stale_pr_master_tracker.xlsx` — Multi-sheet Excel workbook (`Latest Report` 13-column view, `Summary & Reviewer Queue`, `Day-over-Day Changes`, `All Days Combined`, plus rolling daily tabs).
+- `stale_pr_master_tracker.xlsx` — Multi-sheet Excel workbook (`Latest Report` 11-column view with `Reviewer-1` / `Reviewer-2`, `Summary & Reviewer Queue`, `Day-over-Day Changes`, `All Days Combined`, plus rolling daily tabs).
 - `daily/stale_pr_report_YYYY-MM-DD.xlsx` — Standalone daily Excel report.
 - `daily/stale_pr_chat_alert_YYYY-MM-DD.txt` and `stale_pr_chat_alert_latest.txt` — Ready-to-post daily text report / team chat summary.
 - `history/YYYY-MM-DD.json` and `reports_cache/*.json` — Daily snapshots, CI/comment details, and security caches.
@@ -63,7 +63,7 @@ Monday–Sunday at 5:00 PM Asia/Kolkata) from the repository's **default branch*
 1. The workflow triggers automatically every day (Mon–Sun) at `11:30 UTC`
    (`5:00 PM Asia/Kolkata`).
 2. It collects open external PRs (`New < 14d` and `Stale 14–100d`), builds the
-   cleaned 13-column Excel tracker (`New PRs (Under 14d)` & `Stale PRs (14-100d)`
+   cleaned 11-column Excel tracker (`New PRs (Under 14d)` & `Stale PRs (14-100d)`
    tabs) and daily text report, fetches live Required status checks + CodeQL +
    SBOM/OSV CVEs, writes the GitHub Step Summary, and uploads the HTML/Excel/report
    artifacts.

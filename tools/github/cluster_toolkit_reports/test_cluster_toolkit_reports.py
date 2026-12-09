@@ -300,8 +300,63 @@ def test_write_workbook_valid_openxml(tmp_path: Path):
         ):
             assert f">{removed_col}<" not in latest_xml
             assert f">{removed_col}<" not in combined_xml
-        for kept_col in ("PR ID", "Title", "Author", "Detailed Status"):
+        for kept_col in (
+            "PR &amp; Author",
+            "Title &amp; Description",
+            "Status",
+            "Required Checks",
+            "Next Owner",
+            "Reviewer-1",
+            "Reviewer-2",
+        ):
             assert f">{kept_col}<" in latest_xml
+        for replaced_col in ("Approved By", "Pending Reviewers", "Detailed Status"):
+            assert f">{replaced_col}<" not in latest_xml
+
+
+def test_reviewer_slots_and_required_failed_checks():
+    row = {
+        "base_branch": "develop",
+        "approved_list": ["@Alice A"],
+        "changes_req_list": ["@Bob B", "@Alice A"],
+        "pending_list": ["@Bob B", "@Carol C"],
+        "ci_summary": {
+            "failed_names": [
+                "Cloud Docs PR Reminder",
+                "PR-validation (hpc-toolkit-dev)",
+                "pre-commit",
+            ]
+        },
+    }
+    slots = collector.reviewer_slots(row)
+    assert slots == [
+        ("Alice A", "Approved"),
+        ("Bob B", "Changes / comments"),
+        ("Carol C", "Pending review"),
+    ]
+    assert collector.reviewer_cell(slots, 0) == "Name: Alice A\nStatus: Approved"
+    assert collector.reviewer_cell(slots, 1) == (
+        "Name: Bob B\nStatus: Changes / comments\n(+1 more reviewer)"
+    )
+    assert collector.reviewer_cell([], 0) == "-"
+    # Older snapshots only carry comma-joined strings.
+    legacy = {"approvals": "@Dan D, @Eve E", "changes_requested": "-", "pending_reviewers": "-"}
+    assert collector.reviewer_slots(legacy) == [("Dan D", "Approved"), ("Eve E", "Approved")]
+
+    assert collector.required_failed_checks(row) == [
+        "PR-validation (hpc-toolkit-dev)",
+        "pre-commit",
+    ]
+    assert collector.required_failed_checks(row, {"develop": ["pre-commit"]}) == ["pre-commit"]
+    assert collector.required_failed_checks({"required_failed": ["x"]}) == ["x"]
+    assert collector.strip_ci_tail("Awaiting review. CI checks: 2 failed (a, b).") == "Awaiting review."
+
+    sheet_xml, _ = collector.build_snapshot_sheet(
+        {"date": "2026-12-09", "rows": [{**row, "pr_id": "#1", "author": "dev", "title": "T", "status": "S"}]}
+    )
+    assert "Name: Alice A\nStatus: Approved" in sheet_xml
+    assert "2 required failed:\nPR-validation (hpc-toolkit-dev)\npre-commit" in sheet_xml
+    assert "#1 - dev" in sheet_xml
 
 
 def test_security_and_text_helpers():
@@ -493,6 +548,11 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert brd.PLACEHOLDER not in html
     assert "New (&lt;14d) · Stale (14–100d)" in html
     assert 'id="prBucketSeg"' in html
+    assert "PR &amp; Author" in html
+    assert "Title &amp; Description" in html
+    assert ">Reviewer-1<" in html
+    assert ">Reviewer-2<" in html
+    assert "Status &amp; Description" not in html
     assert "Daily (All Days) · 5:00 PM UTC+05:30" in html
     assert "Enhanced PR Status Description" in html
     assert "Download Excel ↓" in html

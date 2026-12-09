@@ -378,11 +378,13 @@
               <table class="w-full text-left border-collapse">
                 <thead class="sticky top-0 z-10">
                   <tr class="text-[11px] font-semibold border-b" style="background-color: var(--bg-subtle); color: var(--text-secondary); border-color: var(--border);">
-                    <th class="py-3 px-5 w-28">PR</th>
-                    <th class="py-3 px-3 min-w-[230px]">Title &amp; Author</th>
-                    <th class="py-3 px-3 min-w-[280px]">Status &amp; Description</th>
+                    <th class="py-3 px-5 min-w-[150px]">PR &amp; Author</th>
+                    <th class="py-3 px-3 min-w-[300px]">Title &amp; Description</th>
+                    <th class="py-3 px-3 min-w-[150px]">Status</th>
                     <th class="py-3 px-3 min-w-[220px]">Required Checks</th>
                     <th class="py-3 px-3 w-48">Next Owner</th>
+                    <th class="py-3 px-3 min-w-[170px]">Reviewer-1</th>
+                    <th class="py-3 px-3 min-w-[170px]">Reviewer-2</th>
                     <th class="py-3 px-4 w-8 text-right"></th>
                   </tr>
                 </thead>
@@ -2559,9 +2561,42 @@
       renderPrChat();
     }
 
+    function getPrReviewerSlots(r) {
+      const toList = (listed, joined) => Array.isArray(listed) ? listed : String(joined || '').split(',');
+      const seen = new Set();
+      const slots = [];
+      const add = (listed, joined, status, pill) => {
+        toList(listed, joined).forEach(u => {
+          const name = String(u || '').trim().replace(/^@/, '').trim();
+          if (!name || name === '-' || seen.has(name.toLowerCase())) return;
+          seen.add(name.toLowerCase());
+          slots.push({ name, status, pill });
+        });
+      };
+      add(r.approved_list, r.approvals, 'Approved', 'pill-green');
+      add(r.changes_req_list, r.changes_requested, 'Changes / comments', 'pill-high');
+      add(r.pending_list, r.pending_reviewers, 'Pending review', 'pill-blue');
+      return slots;
+    }
+
+    function reviewerCellHtml(slots, idx) {
+      const s = slots[idx];
+      if (!s) return '<span class="text-[11px]" style="color:var(--text-muted);">—</span>';
+      const extra = slots.length - 2;
+      const more = (idx === 1 && extra > 0)
+        ? `<div class="text-[10px] mt-0.5" style="color:var(--text-muted);">+${extra} more reviewer${extra > 1 ? 's' : ''}</div>`
+        : '';
+      return `<div class="text-[11px] space-y-1">
+          <div class="truncate max-w-[180px]" title="${esc(s.name)}"><span style="color:var(--text-muted);">Name:</span> <span class="font-semibold" style="color:var(--text-primary);">${esc(s.name)}</span></div>
+          <div><span style="color:var(--text-muted);">Status:</span> <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold ${s.pill}">${esc(s.status)}</span></div>
+          ${more}
+        </div>`;
+    }
+
     function prRowHtml(r) {
       const meta = CAT[r.category] || { pill: 'pill-slate', short: r.category };
       const own = parseOwner(r.waiting_on);
+      const revSlots = getPrReviewerSlots(r);
       const cStats = getPrCommentStats(r.number);
       const ck = getPrChecks(r.number, r);
       const enhancedStatus = getEnhancedPrStatus(r);
@@ -2591,21 +2626,26 @@
         ? '<span class="px-1.5 py-0 rounded text-[9.5px] font-semibold pill-crit">Conflict</span>'
         : '';
       return `<tr onclick="openPrDrawer(${r.number})" class="t-row cursor-pointer align-top">
-        <td class="py-3.5 px-5 whitespace-nowrap">
-          <div><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="font-mono font-bold hover:underline" style="color:var(--accent);">${esc(r.pr_id)}</a>${chg}</div>
-          <div class="text-[10px] font-mono mt-1" style="color:var(--text-muted);">${esc(lastAct)}</div>
+        <td class="py-3.5 px-5">
+          <div class="whitespace-nowrap"><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="font-mono font-bold hover:underline" style="color:var(--accent);">${esc(r.pr_id)}</a>${chg}</div>
+          <div class="flex items-center gap-1.5 mt-1.5">${avatarHtml(r.author)}<span class="text-[11px] font-mono truncate max-w-[130px]" style="color:var(--text-secondary);" title="${esc(r.author)}">${esc(r.author)}</span></div>
+          <div class="text-[10px] font-mono flex items-center flex-wrap mt-1" style="color:var(--text-muted);"><span>${r.contributor_type !== 'External' ? '<span style="color:#4f46e5;">Quadrant</span> · ' : ''}${esc(lastAct)}</span>${commentBtn}</div>
         </td>
-        <td class="py-3.5 px-3"><div class="flex items-start gap-2.5">${avatarHtml(r.author)}<div class="min-w-0"><div class="font-medium line-clamp-2 leading-snug" style="color:var(--text-primary);">${esc(r.title)}</div><div class="text-[11px] font-mono flex items-center flex-wrap mt-0.5" style="color:var(--text-secondary);"><span>${esc(r.author)}${r.contributor_type !== 'External' ? ' · <span style="color:#4f46e5;">Quadrant</span>' : ''}</span>${commentBtn}</div></div></div></td>
         <td class="py-3.5 px-3">
-          <div class="flex flex-wrap items-center gap-1.5 mb-1">
+          <div class="font-medium line-clamp-2 leading-snug" style="color:var(--text-primary);">${esc(r.title)}</div>
+          <div class="text-[11px] leading-snug line-clamp-3 mt-1" style="color:var(--text-secondary);" title="${esc(enhancedStatus)}">${esc(enhancedStatus)}</div>
+        </td>
+        <td class="py-3.5 px-3">
+          <div class="flex flex-wrap items-center gap-1.5">
             ${bucketBadge}
             <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${meta.pill}">${esc(meta.short)}</span>
             ${apprBadge}${confBadge}
           </div>
-          <div class="text-[11px] leading-snug line-clamp-2" style="color:var(--text-secondary);" title="${esc(enhancedStatus)}">${esc(enhancedStatus)}</div>
         </td>
         <td class="py-3.5 px-3">${ciCell}</td>
         <td class="py-3.5 px-3 text-[11px]"><div class="flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${own.role === 'Author' ? 'pill-med' : 'pill-blue'}">${esc(own.role)}</span><span class="truncate" style="color:var(--text-primary);" title="${esc(own.names)}">${esc(own.names)}</span></div></td>
+        <td class="py-3.5 px-3">${reviewerCellHtml(revSlots, 0)}</td>
+        <td class="py-3.5 px-3">${reviewerCellHtml(revSlots, 1)}</td>
         <td class="py-3.5 px-4 text-right" style="color:var(--text-muted);">›</td>
       </tr>`;
     }
@@ -2672,7 +2712,7 @@
       document.getElementById('prFilterPills').innerHTML = pills.length
         ? pills.map(p => `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold pill-blue">${esc(p)}</span>`).join('') + `<button type="button" onclick="resetPrF()" class="text-[11px] font-semibold text-rose-600 hover:underline pl-1">Clear</button>` : '';
 
-      document.getElementById('prTableBody').innerHTML = list.length ? list.map(r => prRowHtml(r)).join('') : `<tr><td colspan="6" class="py-10 text-center text-xs" style="color:var(--text-secondary);">${(st.prDateFrom || st.prDateTo) ? 'No PRs match this date range. <button type="button" onclick="clearCalRange(\'pr\')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All Dates</button>' : 'No PRs match your filters.'}</td></tr>`;
+      document.getElementById('prTableBody').innerHTML = list.length ? list.map(r => prRowHtml(r)).join('') : `<tr><td colspan="8" class="py-10 text-center text-xs" style="color:var(--text-secondary);">${(st.prDateFrom || st.prDateTo) ? 'No PRs match this date range. <button type="button" onclick="clearCalRange(\'pr\')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All Dates</button>' : 'No PRs match your filters.'}</td></tr>`;
     }
 
     function renderPrDiff() {
