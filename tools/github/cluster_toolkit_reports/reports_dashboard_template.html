@@ -3233,12 +3233,12 @@
 
       document.getElementById('csKpis').innerHTML = [
         bentoKpiHtml({
-          label: isExactDay ? 'Events on Date' : 'Open Alerts', val: alerts.length,
+          label: isExactDay ? 'Events on Date' : 'Overall Alerts', val: alerts.length,
           sub: isExactDay
             ? `Opened or closed on ${fmtPrettyIso(activeDt)} · ${mainN} main · ${devN} develop`
             : (isHistDate
               ? `Report as of ${fmtPrettyIso(activeDt)} · ${mainN} main · ${devN} develop`
-              : (csRangeActive ? `Filtered (${alerts.length} of ${(CS.alerts || []).length}) · ${mainN} main · ${devN} develop` : `${totH} overall · ${CS.main_open_count} on main · ${CS.develop_open_count} on develop`)),
+              : (csRangeActive ? `Filtered (${alerts.length} of ${(CS.alerts || []).length}) · ${mainN} main · ${devN} develop` : `${totH} incl. closed · ${CS.main_open_count} on main · ${CS.develop_open_count} on develop`)),
           delta: (isHistDate || isExactDay)
             ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-blue">${esc(fmtPrettyIso(activeDt).replace(', 2026', ''))}</span>`
             : (csRangeActive ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-blue">Date Filter</span>' : ''),
