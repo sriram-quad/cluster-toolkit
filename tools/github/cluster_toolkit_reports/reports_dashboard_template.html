@@ -333,7 +333,6 @@
               <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div class="flex flex-wrap items-center gap-2">
                   <div id="prBucketSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
-                  <div id="prTypeSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
                   <div id="prFilterPills" class="flex flex-wrap items-center gap-1.5"></div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
@@ -1610,6 +1609,13 @@
       if (st.task === 'vulnerabilities') renderVulnList();
     }
 
+    function prTypeSegHtml(allN, extN, quadN) {
+      return segHtml(
+        [['all', `All (${allN})`], ['External', `External (${extN})`], ['Quadrant (-quad)', `Quadrant (${quadN})`]],
+        st.prType, "st.prType='__K__'; renderPrView()"
+      );
+    }
+
     function renderTopBar() {
       const L = document.getElementById('topBarLeft');
       const R = document.getElementById('topBarRight');
@@ -1638,7 +1644,11 @@
         const newN = eligRows.filter(r => getPrBucket(r) === 'new').length;
         const staleN = eligRows.length - newN;
         const inChat = st.prTab === 'chat';
+        const typeRows = filterPrRowsByDate(eligRows);
+        const typeExtN = typeRows.filter(r => r.contributor_type === 'External').length;
+        const typeSeg = inChat ? '' : `<div id="prTypeSeg" class="inline-flex p-0.5 rounded-xl shrink-0" style="background-color: var(--bg-subtle); border: 1px solid var(--border);">${prTypeSegHtml(typeRows.length, typeExtN, typeRows.length - typeExtN)}</div>`;
         L.innerHTML = `<h1 class="text-base font-bold tracking-tight" style="color:var(--text-primary);">${inChat ? 'External PRs · Daily Chat Alert' : 'External PRs'}</h1>
+          ${typeSeg}
           <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold pill-blue">${eligRows.length} PRs · ${newN} New · ${staleN} Stale</span>`;
         R.innerHTML = `${inChat ? '' : searchBox}
           <button type="button" id="snapCalBtn" onclick="openCalPopover('snap', this)" title="Pick report date from calendar"
@@ -1736,9 +1746,7 @@
           spark: prTrend, color: '#2563eb', onclick: "selectTask('stale_prs')"
         }),
         bentoKpiHtml({
-          label: 'Code Scanning Alerts', val: csA.length, sub: `${csHi} High · ${csA.length - csHi} Medium (CodeQL)`,
-          delta: `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-green">${CS.fixed_count || 0} fixed</span>`,
-          progress: Math.round(((CS.fixed_count || 0) / Math.max(1, csA.length + (CS.fixed_count || 0))) * 100),
+          label: 'Security Vulnerabilities', val: csA.length, sub: `${csHi} High · ${csA.length - csHi} Medium (CodeQL)`,
           color: '#d97706', onclick: "selectTask('code_scanning')"
         }),
         bentoKpiHtml({
@@ -2503,10 +2511,8 @@
         [['all', `All (${activeRows.length})`], ['new', `New PRs <14d (${newN})`], ['stale', `Stale PRs 14–100d (${staleN})`]],
         st.prBucket, "st.prBucket='__K__'; renderPrView()"
       );
-      document.getElementById('prTypeSeg').innerHTML = segHtml(
-        [['all', `All (${activeRows.length})`], ['External', `External (${extN})`], ['Quadrant (-quad)', `Quadrant (${quadN})`]],
-        st.prType, "st.prType='__K__'; renderPrView()"
-      );
+      const typeSegEl = document.getElementById('prTypeSeg');
+      if (typeSegEl) typeSegEl.innerHTML = prTypeSegHtml(activeRows.length, extN, quadN);
 
       // Populate Author & Reviewer person filter dropdowns dynamically from active PRs
       const prAuthCounts = {}, prRevCounts = {};
