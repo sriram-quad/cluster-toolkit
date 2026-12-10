@@ -482,7 +482,6 @@
           <div class="px-5 py-3.5 border-b flex flex-col lg:flex-row lg:items-center justify-between gap-3" style="border-color: var(--border);">
             <div class="flex flex-wrap items-center gap-2">
               <div id="csStateSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
-              <div id="csSevSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
               <select id="csBranch" onchange="renderCsTable()"
                 class="px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer"
                 style="background-color: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border);">
@@ -3125,6 +3124,7 @@
     }
 
     function setCsState(s) { st.csState = s || 'open'; st.csSev = 'all'; renderCsView(); }
+    function toggleCsSev(s) { st.csSev = st.csSev === s ? 'all' : s; renderCsView(); }
     function setCsRule(r) { st.csRule = st.csRule === r ? 'all' : r; renderCsView(); }
     function setCsArea(a) { st.csArea = st.csArea === a ? 'all' : a; renderCsView(); }
     function resetCsF() { st.csState = 'open'; st.csSev = 'all'; st.csRule = 'all'; st.csArea = 'all'; document.getElementById('csBranch').value = 'all'; renderCsView(); }
@@ -3250,21 +3250,19 @@
         bentoKpiHtml({ label: isHistDate ? 'Fixed (Up to Date)' : 'Historical Fixed', val: closedStats.fixed, sub: `${fixPct}% fixed · ${closedStats.dismissed} dismissed`, delta: `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-green">${fixPct}%</span>`, progress: fixPct, color: '#059669', active: st.csState === 'fixed' || st.csState === 'dismissed', onclick: "setCsState(st.csState === 'fixed' ? 'open' : 'fixed')" })
       ].join('');
 
-      document.getElementById('csStateSeg').innerHTML = segHtml(
-        [['open', `Open (${alerts.length})`], ['fixed', `Fixed (${fixedList.length})`], ['dismissed', `Dismissed (${dismissedList.length})`]],
-        st.csState, "setCsState('__K__')"
-      );
-
+      // One button group: state (Open / Fixed / Dismissed), then severity.
+      // Severity buttons toggle; clicking the active one shows all severities again.
       const viewAlerts = getCsViewAlerts();
       const vHi = viewAlerts.filter(a => a.severity === 'High').length;
       const vMed = viewAlerts.filter(a => a.severity === 'Medium').length;
       const vLow = viewAlerts.filter(a => a.severity === 'Low').length;
-      const sevItems = [['all', `All (${viewAlerts.length})`], ['High', `High (${vHi})`], ['Medium', `Medium (${vMed})`]];
+      const sevItems = [['High', `High (${vHi})`], ['Medium', `Medium (${vMed})`]];
       if (vLow > 0) sevItems.push(['Low', `Low (${vLow})`]);
-      document.getElementById('csSevSeg').innerHTML = segHtml(
-        sevItems,
-        st.csSev, "st.csSev='__K__'; renderCsView()"
-      );
+      document.getElementById('csStateSeg').innerHTML = segHtml(
+        [['open', `Open (${alerts.length})`], ['fixed', `Fixed (${fixedList.length})`], ['dismissed', `Dismissed (${dismissedList.length})`]],
+        st.csState, "setCsState('__K__')"
+      ) + '<span aria-hidden="true" style="width:1px; align-self:stretch; margin:4px 6px; background-color:var(--border-strong);"></span>'
+        + segHtml(sevItems, st.csSev, "toggleCsSev('__K__')");
       const colHead = document.getElementById('csDateColHead');
       if (colHead) colHead.textContent = st.csState === 'open' ? 'Opened' : (st.csState === 'fixed' ? 'Fixed / Opened' : 'Dismissed / Opened');
 

@@ -555,6 +555,8 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert "Status &amp; Description" not in html
     assert "homeReportCards" not in html
     assert "prTypeSegHtml" in html
+    assert "csSevSeg" not in html
+    assert "toggleCsSev" in html
     assert "label: 'Security Vulnerabilities', val: csA.length" in html
     assert "CS.fixed_count || 0} fixed</span>" not in html
     assert "Daily (All Days) · 5:00 PM UTC+05:30" in html
