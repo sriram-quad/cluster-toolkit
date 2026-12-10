@@ -313,9 +313,6 @@
             <div id="homeDonut" class="flex-1 flex items-center gap-5 py-1"></div>
           </div>
         </div>
-
-        <!-- Row 3: 3 Dedicated Report Cards -->
-        <div id="homeReportCards" class="grid grid-cols-1 lg:grid-cols-3 gap-5"></div>
       </section>
 
       <!-- =============================================================== -->
@@ -1794,24 +1791,6 @@
       const sc = allSec.reduce((a, x) => { a[x.severity] = (a[x.severity] || 0) + 1; return a; }, {});
       const dEntries = ['Critical', 'High', 'Medium', 'Low'].filter(k => sc[k]).map(k => ({ key: k, label: k, val: sc[k], color: SEV[k].color }));
       document.getElementById('homeDonut').innerHTML = donutRingHtml(dEntries, allSec.length, 'findings', 'jumpSecSev');
-
-      // 3 Launch Cards
-      const rCards = [
-        { id: 'stale_prs', title: 'External PRs', val: prs.length, pill: 'pill-blue', meta: `${prNewN} New (<14d) · ${prStaleN} Stale (14–100d) · ${prConf} conflicts`, desc: 'Track New PRs (<14 days) and Stale PRs (14–100 days) with required checks, status descriptions, and PR comments.' },
-        { id: 'code_scanning', title: 'Code Scanning Alerts', val: csA.length, pill: 'pill-med', meta: `${csHi} High · ${csA.length - csHi} Medium · ${CS.main_open_count} on main`, desc: 'Inspect every live GitHub CodeQL finding with rule IDs, CWE tags, and exact file lines.' },
-        { id: 'vulnerabilities', title: 'Security Vulnerabilities', val: vA.length, pill: 'pill-high', meta: `${vCrit} Critical · ${vHi} High · ${(VULN.repo_advisories || []).length} repo advisory`, desc: 'Review each dependency vulnerability across PyPI & Go packages with fixed target versions.' }
-      ];
-      document.getElementById('homeReportCards').innerHTML = rCards.map(c => `
-        <button type="button" onclick="selectTask('${c.id}')" class="bento-interactive text-left p-5 flex flex-col justify-between gap-4">
-          <div class="space-y-2">
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-sm font-semibold" style="color:var(--text-primary);">${esc(c.title)}</span>
-              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${c.pill}">${c.val} open →</span>
-            </div>
-            <p class="text-xs leading-relaxed" style="color:var(--text-secondary);">${esc(c.desc)}</p>
-          </div>
-          <div class="text-[11px] font-medium pt-3 border-t" style="border-color:var(--border); color:var(--text-secondary);">${esc(c.meta)}</div>
-        </button>`).join('');
     }
     function jumpSecSev(sev) {
       selectTask('vulnerabilities');

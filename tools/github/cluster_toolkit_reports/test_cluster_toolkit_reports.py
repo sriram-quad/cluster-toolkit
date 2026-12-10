@@ -553,6 +553,7 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert ">Reviewer-1<" in html
     assert ">Reviewer-2<" in html
     assert "Status &amp; Description" not in html
+    assert "homeReportCards" not in html
     assert "Daily (All Days) · 5:00 PM UTC+05:30" in html
     assert "Enhanced PR Status Description" in html
     assert "Download Excel ↓" in html
