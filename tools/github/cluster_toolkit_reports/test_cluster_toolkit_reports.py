@@ -557,6 +557,8 @@ def test_build_reports_dashboard_and_pages_stage(tmp_path: Path):
     assert "prTypeSegHtml" in html
     assert "csSevSeg" not in html
     assert "toggleCsSev" in html
+    assert "onclick: 'openAttentionDrawer()'" in html
+    assert "function getAttentionItems()" in html
     assert "${totH} incl. closed · ${CS.main_open_count} on main" in html
     assert "'Overall Alerts', val: alerts.length" in html
     assert "label: 'Security Vulnerabilities', val: csA.length" in html
