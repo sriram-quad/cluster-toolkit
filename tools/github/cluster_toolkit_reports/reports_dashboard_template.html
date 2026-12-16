@@ -683,7 +683,13 @@
       const key = a => `${a.rule_id}|${a.file}|${a.line}`;
       const byKey = new Map(mainOpen.map(a => [key(a), a]));
       const devRows = [];
-      const devAlerts = (CS_DEV && Array.isArray(CS_DEV.alerts)) ? CS_DEV.alerts : [];
+      // Maintainers dismiss findings on GitHub (false positive, won't fix, used
+      // in tests). The develop scan can't see those decisions, so honour them
+      // here by matching on rule, file and line.
+      const dismissedKeys = new Set(pool.filter(a => a.state === 'dismissed').map(key));
+      const scanAlerts = (CS_DEV && Array.isArray(CS_DEV.alerts)) ? CS_DEV.alerts : [];
+      const devAlerts = scanAlerts.filter(d => !dismissedKeys.has(key(d)));
+      CS.develop_dismissed_on_github = scanAlerts.length - devAlerts.length;
       devAlerts.forEach((d, i) => {
         const m = byKey.get(key(d));
         if (m) {
@@ -1726,7 +1732,7 @@
           : `${openN} open · CodeQL`;
         L.innerHTML = `<h1 class="text-base font-bold tracking-tight" style="color:var(--text-primary);">Code Scanning Alerts</h1>
           <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold pill-med">${badgeTxt}</span>
-          <span id="csDevScanBadge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold pill-slate" title="main: GitHub Code Scanning. develop: this dashboard's daily CodeQL scan${CS_DEV && CS_DEV.commit_sha ? ' of commit ' + esc(String(CS_DEV.commit_sha).slice(0, 7)) : ''}.">${esc(devScanStatusText())}</span>`;
+          <span id="csDevScanBadge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold pill-slate" title="main: GitHub Code Scanning. develop: this dashboard's daily CodeQL scan${CS_DEV && CS_DEV.commit_sha ? ' of commit ' + esc(String(CS_DEV.commit_sha).slice(0, 7)) : ''}.${CS.develop_dismissed_on_github ? ' ' + CS.develop_dismissed_on_github + ' findings already dismissed on GitHub are hidden.' : ''}">${esc(devScanStatusText())}</span>`;
         R.innerHTML = `${searchBox}
           <button type="button" id="csSnapCalBtn" onclick="openCalPopover('cs_snap', this, true)" title="Pick report date from calendar"
             class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-semibold transition hover:opacity-90"

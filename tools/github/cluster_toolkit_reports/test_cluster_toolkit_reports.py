@@ -1090,3 +1090,4 @@ def test_dashboard_template_has_develop_scan_ui():
     assert "mergeDevelopScan" in tpl
     assert "csDevScanBadge" in tpl
     assert "develop scan finding" in tpl
+    assert "develop_dismissed_on_github" in tpl
