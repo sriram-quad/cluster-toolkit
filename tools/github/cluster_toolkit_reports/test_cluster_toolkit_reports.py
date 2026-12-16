@@ -30,7 +30,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_reports_dashboard as brd  # noqa: E402
 import gemini_auto_verify as gav  # noqa: E402
 import publish_gh_pages as pages  # noqa: E402
-import codeql_develop_scan  # noqa: E402
 import shared_state  # noqa: E402
 import stale_pr_collector as collector  # noqa: E402
 
@@ -934,7 +933,6 @@ def test_shared_state_pull_from_published_branch(tmp_path: Path):
         "published": True,
         "history_dates_merged": ["2026-12-05"],
         "code_scanning_adopted": True,
-        "codeql_develop_adopted": False,
     }
     assert (out / "history" / "2026-12-05.json").exists()
     assert (out / "reports_cache" / "security_snapshot.json").exists()
@@ -943,153 +941,10 @@ def test_shared_state_pull_from_published_branch(tmp_path: Path):
     assert shared_state.fetch_published_state(str(site), branch="not-published") is None
 
 
-def _sarif_run(lang: str, results: list[dict], rules_in_extension: bool = False) -> dict:
-    rules = [
-        {
-            "id": "js/xss-through-dom",
-            "shortDescription": {"text": "DOM text reinterpreted as HTML"},
-            "fullDescription": {"text": "Reinterpreting text as HTML is unsafe."},
-            "properties": {
-                "security-severity": "7.8",
-                "tags": ["security", "external/cwe/cwe-079"],
-            },
-        },
-        {
-            "id": "py/unused-import",
-            "shortDescription": {"text": "Unused import"},
-            "defaultConfiguration": {"level": "note"},
-            "properties": {"problem.severity": "recommendation"},
-        },
-    ]
-    tool: dict = {"driver": {"name": "CodeQL", "rules": [] if rules_in_extension else rules}}
-    if rules_in_extension:
-        tool["extensions"] = [{"name": "codeql/pack", "rules": rules}]
-    return {
-        "tool": tool,
-        "automationDetails": {"id": f"/language:{lang}/"},
-        "results": results,
-    }
-
-
-def _sarif_result(rule_id: str, path: str, start: int, end: int | None = None, **extra) -> dict:
-    region: dict = {"startLine": start}
-    if end:
-        region["endLine"] = end
-    return {
-        "ruleId": rule_id,
-        "message": {"text": f"{rule_id} finding"},
-        "locations": [
-            {"physicalLocation": {"artifactLocation": {"uri": path}, "region": region}}
-        ],
-        "partialFingerprints": {"primaryLocationLineHash": f"{path}:{start}"},
-        **extra,
-    }
-
-
-def _sample_sarif_docs() -> list[dict]:
-    js = _sarif_run(
-        "javascript",
-        [
-            _sarif_result("js/xss-through-dom", "community/front-end/ofe/a.js", 10, 12),
-            _sarif_result(
-                "js/xss-through-dom",
-                "community/front-end/ofe/b.js",
-                5,
-                suppressions=[{"kind": "inSource", "status": "accepted"}],
-            ),
-        ],
-        rules_in_extension=True,
-    )
-    py = _sarif_run("python", [_sarif_result("py/unused-import", "tools/x.py", 3)])
-    return [
-        {"runs": [js]},
-        {"runs": [py]},
-        {"runs": [_sarif_run("go", [])]},
-        {"runs": [_sarif_run("actions", [])]},
-    ]
-
-
-def test_codeql_develop_scan_parses_sarif():
-    now = dt.datetime(2026, 12, 16, 20, 0, tzinfo=dt.timezone.utc)
-    summary = codeql_develop_scan.build_scan_summary(
-        _sample_sarif_docs(), "org/repo", "abc1234def", now_utc=now
-    )
-    assert summary is not None
-    assert summary["branch"] == "develop"
-    assert summary["scanned_at"] == "2026-12-16 20:00 UTC"
-    assert summary["scanned_date"] == "2026-12-17"  # UTC+05:30
-    assert summary["languages"] == ["actions", "go", "javascript", "python"]
-    # The suppressed result is skipped.
-    assert summary["open_count"] == 2
-    high, low = summary["alerts"]
-    assert high["severity"] == "High"  # rule found in a pack extension
-    assert high["cwes"] == ["CWE-079"]
-    assert high["line"] == "L10-12"
-    assert high["area"] == "OFE Web UI"
-    assert high["url"] == (
-        "https://github.com/org/repo/blob/abc1234def/community/front-end/ofe/a.js#L10-L12"
-    )
-    assert low["severity"] == "Low"
-    assert low["rule_name"] == "Unused import"
-    # No history yet: first_seen stays blank instead of claiming "today".
-    assert {a["first_seen"] for a in summary["alerts"]} == {""}
-
-
-def test_codeql_develop_scan_first_seen_and_missing_language(tmp_path: Path):
-    docs = _sample_sarif_docs()
-    day1 = dt.datetime(2026, 12, 16, 12, 0, tzinfo=dt.timezone.utc)
-    day2 = dt.datetime(2026, 12, 18, 12, 0, tzinfo=dt.timezone.utc)
-    first = codeql_develop_scan.build_scan_summary(docs, "org/repo", "sha1", now_utc=day1)
-    assert first is not None
-    first["alerts"][0]["first_seen"] = "2026-12-10"
-    docs[1]["runs"][0]["results"].append(_sarif_result("py/unused-import", "tools/y.py", 8))
-    second = codeql_develop_scan.build_scan_summary(
-        docs, "org/repo", "sha2", previous=first, now_utc=day2
-    )
-    assert second is not None
-    seen = {a["file"]: a["first_seen"] for a in second["alerts"]}
-    assert seen["community/front-end/ofe/a.js"] == "2026-12-10"  # carried over
-    assert seen["tools/x.py"] == ""  # carried over (baseline)
-    assert seen["tools/y.py"] == "2026-12-18"  # new since the last scan
-
-    # A missing language (failed matrix leg) writes nothing and keeps the old file.
-    out = tmp_path / "codeql_develop.json"
-    out.write_text(json.dumps(first), encoding="utf-8")
-    sarif_dir = tmp_path / "sarif"
-    sarif_dir.mkdir()
-    (sarif_dir / "javascript.sarif").write_text(json.dumps(docs[0]), encoding="utf-8")
-    assert codeql_develop_scan.main(
-        ["--sarif-dir", str(sarif_dir), "--commit", "sha3", "--output", str(out)]
-    ) == 0
-    assert json.loads(out.read_text(encoding="utf-8"))["commit_sha"] == "sha1"
-    for i, doc in enumerate(docs[1:]):
-        (sarif_dir / f"run{i}.sarif").write_text(json.dumps(doc), encoding="utf-8")
-    assert codeql_develop_scan.main(
-        ["--sarif-dir", str(sarif_dir), "--commit", "sha3", "--output", str(out)]
-    ) == 0
-    assert json.loads(out.read_text(encoding="utf-8"))["commit_sha"] == "sha3"
-
-
-def test_shared_state_merge_codeql_develop_keeps_newest(tmp_path: Path):
-    cache = tmp_path / "reports_cache"
-    newer = {"scanned_at": "2026-12-16 20:00 UTC", "open_count": 2, "alerts": []}
-    older = {"scanned_at": "2026-12-15 20:00 UTC", "open_count": 9, "alerts": []}
-    assert shared_state.merge_codeql_develop(cache, None) is False
-    assert shared_state.merge_codeql_develop(cache, {"open_count": 1}) is False
-    assert shared_state.merge_codeql_develop(cache, newer) is True
-    assert shared_state.merge_codeql_develop(cache, older) is False
-    saved = json.loads((cache / "codeql_develop.json").read_text(encoding="utf-8"))
-    assert saved["open_count"] == 2
-
-
-def test_dashboard_template_has_develop_scan_ui():
+def test_dashboard_template_shows_main_only_code_scanning():
     tpl = (Path(__file__).resolve().parent / "reports_dashboard_template.html").read_text(
         encoding="utf-8"
     )
-    assert "DATA.codeqlDevelop" in tpl
-    assert "mergeDevelopScan" in tpl
-    assert "csDevScanBadge" in tpl
-    assert "develop scan finding" in tpl
-    assert "develop_dismissed_on_github" in tpl
-    assert "csDevSection" in tpl
-    assert "CS.alerts = mainOpen;" in tpl
+    assert "keepMainOnly" in tpl
+    assert "main (same as GitHub)" in tpl
+    assert "codeqlDevelop" not in tpl

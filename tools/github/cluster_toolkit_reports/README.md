@@ -18,12 +18,8 @@ using only the Python 3 standard library (zero third-party dependencies).
    plus a one-click `Download Excel` button, and a 5-tab **Deep PR Inspector**.
 3. **Code Scanning Alerts (CodeQL)** — Full historical alert reconstruction
    (open, fixed, and dismissed timestamps) with a compact calendar picker
-   showing the exact alerts open on any chosen day. `main` comes from GitHub
-   Code Scanning, which scans every merge to `main`. GitHub does not scan
-   `develop`, so the scheduled workflow runs its own CodeQL scan of upstream
-   `develop` each day (`codeql_develop_scan.py`, results never uploaded to
-   GitHub). Those findings are shown with a `develop` branch tag and the scan
-   date. If a scan fails, the previous scan is kept.
+   showing the exact alerts open on any chosen day. Only `main` is shown, the
+   same as GitHub's Code Scanning page (GitHub no longer scans `develop`).
 4. **Security Vulnerabilities (SBOM + OSV.dev)** — Dependency-graph SBOM queried
    against OSV.dev, deduplicated across CVE/GHSA/GO aliases with package upgrade
    targets, published repository advisories, and compact calendar date lookup.
@@ -94,8 +90,6 @@ already-published `index.html` before building:
 - **Code Scanning:** the copy read most recently from GitHub is kept
   (`code_scanning.fetched_at`). A publisher whose token cannot read the Code
   Scanning API reuses that copy instead of restoring older alerts.
-- **develop scan:** the scan with the newest `scanned_at` is kept
-  (`codeqlDevelop` in the page, `reports_cache/codeql_develop.json` locally).
 
 If the published branch exists but cannot be read, publishing stops with an
 error instead of overwriting it.

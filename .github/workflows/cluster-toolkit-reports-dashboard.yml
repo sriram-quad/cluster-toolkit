@@ -63,8 +63,6 @@ on:
 #   - issues: read          -> Read PR conversation comments and labels
 #   - checks: read          -> Read PR CI check-run status
 #   - security-events: read -> Read Code Scanning (CodeQL) alert history
-# The codeql-develop job alone asks for security-events: write, which the
-# CodeQL action expects; it runs with upload: never and uploads nothing.
 permissions:
   contents: read
   pull-requests: read
@@ -73,89 +71,7 @@ permissions:
   security-events: read
 
 jobs:
-  # [DEVELOP CODEQL SCAN]
-  # GitHub Code Scanning (default setup) only scans main, so develop alerts on
-  # GitHub go stale. These jobs scan upstream develop with CodeQL each day and
-  # pass the SARIF results to the dashboard. Results are never uploaded to
-  # GitHub. A failed scan keeps the previous develop results.
-  develop-ref:
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    outputs:
-      sha: ${{ steps.ref.outputs.sha }}
-    steps:
-    - name: Resolve upstream develop commit
-      id: ref
-      env:
-        REPO_NAME: ${{ vars.CTK_REPORTS_TARGET_REPO || 'GoogleCloudPlatform/cluster-toolkit' }}
-      run: |
-        SHA="$(git ls-remote "https://github.com/${REPO_NAME}.git" refs/heads/develop | cut -f1 || true)"
-        echo "develop commit: ${SHA:-none}"
-        echo "sha=${SHA}" >> "${GITHUB_OUTPUT}"
-
-  codeql-develop:
-    needs: develop-ref
-    if: github.event_name != 'pull_request' && needs.develop-ref.outputs.sha != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-        - language: go
-          codeql_language: go
-          build_mode: autobuild
-        - language: python
-          codeql_language: python
-          build_mode: none
-        - language: javascript
-          codeql_language: javascript-typescript
-          build_mode: none
-        - language: actions
-          codeql_language: actions
-          build_mode: none
-    steps:
-    - name: Checkout upstream develop
-      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
-      with:
-        repository: ${{ vars.CTK_REPORTS_TARGET_REPO || 'GoogleCloudPlatform/cluster-toolkit' }}
-        ref: ${{ needs.develop-ref.outputs.sha }}
-        persist-credentials: false
-
-    - name: Set up Go
-      if: matrix.language == 'go'
-      uses: actions/setup-go@v5
-      with:
-        go-version-file: go.mod
-        cache: false
-
-    - name: Initialize CodeQL
-      uses: github/codeql-action/init@v4
-      with:
-        languages: ${{ matrix.codeql_language }}
-        build-mode: ${{ matrix.build_mode }}
-
-    - name: Analyze develop with CodeQL
-      uses: github/codeql-action/analyze@v4
-      with:
-        category: /language:${{ matrix.language }}
-        upload: never
-        output: ${{ runner.temp }}/sarif-out
-
-    - name: Upload SARIF
-      uses: actions/upload-artifact@v4
-      with:
-        name: codeql-develop-sarif-${{ matrix.language }}
-        path: ${{ runner.temp }}/sarif-out/
-        retention-days: 7
-
   cluster-toolkit-reports:
-    needs: [develop-ref, codeql-develop]
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
     - name: Checkout repository
@@ -188,28 +104,6 @@ jobs:
       run: |
         python3 tools/github/cluster_toolkit_reports/shared_state.py \
           --output-dir cluster_toolkit_reports
-
-    - name: Download develop CodeQL results
-      if: github.event_name != 'pull_request' && needs.develop-ref.outputs.sha != ''
-      continue-on-error: true
-      uses: actions/download-artifact@v4
-      with:
-        pattern: codeql-develop-sarif-*
-        merge-multiple: true
-        path: codeql-develop-sarif
-
-    - name: Record develop CodeQL findings (keeps last scan if incomplete)
-      if: github.event_name != 'pull_request' && needs.develop-ref.outputs.sha != ''
-      continue-on-error: true
-      env:
-        REPO_NAME: ${{ vars.CTK_REPORTS_TARGET_REPO || 'GoogleCloudPlatform/cluster-toolkit' }}
-        DEVELOP_SHA: ${{ needs.develop-ref.outputs.sha }}
-      run: |
-        python3 tools/github/cluster_toolkit_reports/codeql_develop_scan.py \
-          --sarif-dir codeql-develop-sarif \
-          --commit "${DEVELOP_SHA}" \
-          --repo "${REPO_NAME}" \
-          --output cluster_toolkit_reports/reports_cache/codeql_develop.json
 
     # [STEP 1: EXTERNAL PRS (NEW <14D & STALE 14-100D) & EXCEL TRACKER]
     - name: Collect External PRs Snapshot and Excel Tracker

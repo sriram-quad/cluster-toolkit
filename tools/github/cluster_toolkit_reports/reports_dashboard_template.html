@@ -513,9 +513,6 @@
             </table>
           </div>
         </div>
-
-        <!-- develop scan findings: shown separately and not counted, because GitHub does not scan develop -->
-        <div id="csDevSection" class="bento-card overflow-hidden"></div>
       </section>
 
       <!-- =============================================================== -->
@@ -670,75 +667,19 @@
     const NEWEST_PRS = DATA.newestPrs || { rows: [] };
     const SEC = DATA.security || {};
     const CS = SEC.code_scanning || { alerts: [] };
-    // Code Scanning per branch: main comes from GitHub Code Scanning; develop comes
-    // from this dashboard's own daily CodeQL scan, because GitHub no longer scans it.
-    const CS_DEV = DATA.codeqlDevelop || null;
-    const CS_DEV_ROWS = [];
-    (function mergeDevelopScan() {
+    // Show main only, the same as GitHub's Code Scanning page. GitHub stopped
+    // scanning develop, so older data may still hold stale develop-only alerts.
+    (function keepMainOnly() {
       const onMain = a => String(a.branches || '').split(',').map(s => s.trim()).includes('main');
-      const mainOpen = (CS.alerts || []).filter(onMain);
-      mainOpen.forEach(a => { a.branches = 'main'; });
-      // Older data may still hold GitHub alerts open only on develop; GitHub
-      // stopped scanning develop, so drop them from the pool as well.
+      CS.alerts = (CS.alerts || []).filter(onMain);
+      CS.alerts.forEach(a => { a.branches = 'main'; });
       if (Array.isArray(CS.all_alerts)) {
         CS.all_alerts = CS.all_alerts.filter(a => a.state !== 'open' || onMain(a));
       }
-      const pool = CS.all_alerts || [];
-      const key = a => `${a.rule_id}|${a.file}|${a.line}`;
-      const byKey = new Map(mainOpen.map(a => [key(a), a]));
-      const devRows = [];
-      // Maintainers dismiss findings on GitHub (false positive, won't fix, used
-      // in tests). The develop scan can't see those decisions, so honour them
-      // here by matching on rule, file and line.
-      const dismissedKeys = new Set(pool.filter(a => a.state === 'dismissed').map(key));
-      const scanAlerts = (CS_DEV && Array.isArray(CS_DEV.alerts)) ? CS_DEV.alerts : [];
-      const devAlerts = scanAlerts.filter(d => !dismissedKeys.has(key(d)));
-      CS.develop_dismissed_on_github = scanAlerts.length - devAlerts.length;
-      devAlerts.forEach((d, i) => {
-        const m = byKey.get(key(d));
-        if (m) {
-          m.branches = 'main, develop';
-          const p = pool.find(x => x.number === m.number);
-          if (p) p.branches = 'main, develop';
-          return;
-        }
-        devRows.push({
-          number: -(i + 1),
-          alert_id: `D${i + 1}`,
-          url: d.url || '',
-          severity: d.severity || 'Medium',
-          tool: d.tool || 'CodeQL (develop scan)',
-          rule_id: d.rule_id || '',
-          rule_name: d.rule_name || d.rule_id || '',
-          rule_help: d.rule_help || '',
-          cwes: d.cwes || [],
-          file: d.file || '',
-          line: d.line || '',
-          area: d.area || '',
-          branches: 'develop',
-          message: d.message || '',
-          created_iso: d.first_seen || '',
-          created_on: d.first_seen || '',
-          closed_iso: '',
-          closed_on: '',
-          dismissed_reason: '',
-          days_open: 0,
-          state: 'open',
-          source: 'develop_scan'
-        });
-      });
-      // Counts, filters and Immediate Attention use GitHub (main) only, so they
-      // match GitHub's Code Scanning page. develop findings are listed apart.
-      CS.alerts = mainOpen;
-      CS.main_open_count = mainOpen.length;
-      CS.develop_open_count = devRows.length;
+      CS.main_open_count = CS.alerts.length;
+      CS.develop_open_count = 0;
       CS.open_count = CS.alerts.length;
-      CS_DEV_ROWS.push(...devRows);
     })();
-    function devScanStatusText() {
-      if (!CS_DEV || !CS_DEV.scanned_at) return 'develop: not scanned yet';
-      return `develop scanned ${CS_DEV.scanned_date || String(CS_DEV.scanned_at).slice(0, 10)}`;
-    }
     const VULN = SEC.vulnerabilities || { alerts: [], repo_advisories: [] };
 
     const MIN_PR_AGE_DAYS = 0;
@@ -1738,8 +1679,7 @@
           ? `${getCsEventsOnDay(csDt).length} events · ${openN} open`
           : `${openN} open · CodeQL`;
         L.innerHTML = `<h1 class="text-base font-bold tracking-tight" style="color:var(--text-primary);">Code Scanning Alerts</h1>
-          <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold pill-med">${badgeTxt}</span>
-          <span id="csDevScanBadge" class="px-2 py-0.5 rounded-full text-[11px] font-semibold pill-slate" title="main: GitHub Code Scanning. develop: this dashboard's daily CodeQL scan${CS_DEV && CS_DEV.commit_sha ? ' of commit ' + esc(String(CS_DEV.commit_sha).slice(0, 7)) : ''}.${CS.develop_dismissed_on_github ? ' ' + CS.develop_dismissed_on_github + ' findings already dismissed on GitHub are hidden.' : ''}">${esc(devScanStatusText())}</span>`;
+          <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold pill-med">${badgeTxt}</span>`;
         R.innerHTML = `${searchBox}
           <button type="button" id="csSnapCalBtn" onclick="openCalPopover('cs_snap', this, true)" title="Pick report date from calendar"
             class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-semibold transition hover:opacity-90"
@@ -1926,9 +1866,8 @@
       const csRows = it.cs.map(a => `
         <button type="button" data-att="cs" onclick="goAttentionCs(${a.number})" class="${rowCls}" style="${rowSty}">
           <span class="min-w-0">
-            <span class="font-mono font-bold" style="color:var(--accent);">${esc(a.alert_id || ('#' + a.number))}</span>
+            <span class="font-mono font-bold" style="color:var(--accent);">#${esc(a.number)}</span>
             <span class="font-medium" style="color:var(--text-primary);"> ${esc(a.rule_name || a.rule_id || 'Code scanning alert')}</span>
-            <span class="px-1.5 py-0 rounded text-[9.5px] font-semibold pill-slate">${esc(a.branches || 'main')}</span>
             <span class="block mt-0.5 font-mono truncate" style="color:var(--text-secondary);">${esc(a.file || '')}${a.line ? ':' + esc(a.line) : ''}</span>
           </span>
           <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold pill-high shrink-0">High</span>
@@ -3286,14 +3225,9 @@
     function resetCsF() { st.csState = 'open'; st.csSev = 'all'; st.csRule = 'all'; st.csArea = 'all'; document.getElementById('csBranch').value = 'all'; renderCsView(); }
 
     function openCsDrawer(num) {
-      const a = getCsPool().find(x => x.number === num) || (CS.alerts || []).find(x => x.number === num)
-        || CS_DEV_ROWS.find(x => x.number === num);
+      const a = getCsPool().find(x => x.number === num) || (CS.alerts || []).find(x => x.number === num);
       if (!a) return;
       const sm = SEV[a.severity] || SEV.Medium;
-      const isDevScan = a.source === 'develop_scan';
-      const devNote = isDevScan
-        ? `<div class="p-3 rounded-xl border text-[11px]" style="background-color:var(--bg-active); border-color:var(--accent); color:var(--text-active);">Found by this dashboard's daily CodeQL scan of <strong>develop</strong>${CS_DEV && CS_DEV.commit_sha ? ` at commit <span class="font-mono">${esc(String(CS_DEV.commit_sha).slice(0, 7))}</span>` : ''}${CS_DEV && CS_DEV.scanned_at ? ` (scanned ${esc(CS_DEV.scanned_at)})` : ''}. It is not a GitHub alert, so it has no GitHub alert page.</div>`
-        : '';
       const reasonTxt = a.dismissed_reason ? ` · Reason: <strong>${esc(a.dismissed_reason.replace(/_/g, ' '))}</strong>` : '';
       const histNote = a.state && a.state !== 'open'
         ? (st.csState !== 'open'
@@ -3301,20 +3235,20 @@
           : `<div class="p-3 rounded-xl border text-[11px]" style="background-color:var(--bg-active); border-color:var(--accent); color:var(--text-active);">Historical alert — open on <strong>${esc(fmtPrettyIso(getCsActiveReportDate()))}</strong>, later <strong>${esc(a.state)}</strong>${a.closed_iso || a.closed_on ? ` on ${esc(fmtDate(a.closed_iso, a.closed_on))}` : ''}${reasonTxt}.</div>`)
         : '';
       openDrawer(
-        `<div class="flex items-center gap-2"><span class="font-mono font-bold text-sm">${isDevScan ? 'develop scan finding' : 'CodeQL Alert'} ${esc(a.alert_id)}</span><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${sm.pill}">${esc(a.severity)}</span></div>
+        `<div class="flex items-center gap-2"><span class="font-mono font-bold text-sm">CodeQL Alert ${esc(a.alert_id)}</span><span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${sm.pill}">${esc(a.severity)}</span></div>
          <div class="text-xs mt-1" style="color:var(--text-secondary);">${esc(a.rule_name)}</div>`,
-        `${devNote}${histNote}
+        `${histNote}
          <div class="p-4 rounded-xl space-y-1" style="background-color:var(--bg-subtle);"><div class="text-[10px] font-semibold uppercase tracking-wider" style="color:var(--text-muted);">Finding</div><div class="text-xs leading-relaxed">${esc(a.message)}</div></div>
          ${a.rule_help ? `<div class="p-4 rounded-xl border space-y-1" style="border-color:var(--border);"><div class="text-[10px] font-semibold uppercase tracking-wider" style="color:var(--text-muted);">Description</div><div class="text-xs leading-relaxed" style="color:var(--text-secondary);">${esc(a.rule_help)}</div></div>` : ''}
          <div class="grid grid-cols-2 gap-3">
            <div class="p-3.5 rounded-xl border col-span-2" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">File Location</div><div class="font-mono text-[11px] font-semibold mt-0.5 break-all">${esc(a.file)}:${esc(a.line)}</div></div>
            <div class="p-3.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Rule ID</div><div class="font-mono text-[11px] font-semibold mt-0.5">${esc(a.rule_id)}</div></div>
            <div class="p-3.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Area &amp; Branch</div><div class="font-semibold mt-0.5">${esc(a.area)}</div><div class="text-[10px]" style="color:var(--text-secondary);">${esc(a.branches)}</div></div>
-           <div class="p-3.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">${isDevScan ? 'First Seen by Scan' : 'Opened Date'}</div><div class="font-mono font-semibold mt-0.5 tabular-nums">${esc(isDevScan && !a.created_iso ? 'Before tracking began' : fmtDate(a.created_iso, a.created_on))}</div></div>
+           <div class="p-3.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">Opened Date</div><div class="font-mono font-semibold mt-0.5 tabular-nums">${esc(fmtDate(a.created_iso, a.created_on))}</div></div>
            <div class="p-3.5 rounded-xl border" style="border-color:var(--border);"><div class="text-[10px]" style="color:var(--text-muted);">CWE</div><div class="mt-1 flex flex-wrap gap-1">${(a.cwes || []).map(c => `<span class="px-2 py-0.5 rounded-full font-mono text-[10px] pill-slate">${esc(c)}</span>`).join('') || '-'}</div></div>
          </div>`,
         `<span class="text-[11px]" style="color:var(--text-secondary);">Scanner: ${esc(a.tool)}</span>
-         <a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer" class="px-4 py-2 rounded-xl text-xs font-semibold text-white hover:opacity-95 transition" style="background-color:var(--accent);">${isDevScan ? 'View code on GitHub ↗' : 'Verify on GitHub ↗'}</a>`
+         <a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer" class="px-4 py-2 rounded-xl text-xs font-semibold text-white hover:opacity-95 transition" style="background-color:var(--accent);">Verify on GitHub ↗</a>`
       );
     }
 
@@ -3429,29 +3363,6 @@
 
       renderCsDatePresets();
       renderCsTable();
-      renderCsDevSection();
-    }
-
-    function renderCsDevSection() {
-      const box = document.getElementById('csDevSection');
-      if (!box) return;
-      const rows = CS_DEV_ROWS;
-      const hidden = CS.develop_dismissed_on_github || 0;
-      const head = `<div class="px-5 py-3.5 border-b flex flex-wrap items-center justify-between gap-2" style="border-color:var(--border);">
-          <div class="text-xs font-semibold" style="color:var(--text-primary);">develop scan · not on GitHub yet <span class="tabular-nums" style="color:var(--text-muted);">(${rows.length})</span></div>
-          <span class="text-[11px]" style="color:var(--text-muted);">${esc(devScanStatusText())}</span>
-        </div>
-        <div class="px-5 py-2.5 text-[11px]" style="color:var(--text-muted);">GitHub Code Scanning only checks main, so these are not counted above. They come from this dashboard's daily CodeQL scan of develop${hidden ? ` (${hidden} already dismissed on GitHub are hidden)` : ''}. They appear on GitHub only if they reach main.</div>`;
-      const body = rows.length ? rows.map(a => {
-        const sm = SEV[a.severity] || SEV.Medium;
-        return `<button type="button" onclick="openCsDrawer(${a.number})" class="t-row w-full text-left flex flex-wrap items-center gap-3 px-5 py-2 border-t text-[11px]" style="border-color:var(--border);">
-            <span class="font-mono font-semibold w-10" style="color:var(--accent);">${esc(a.alert_id)}</span>
-            <span class="px-2 py-0.5 rounded-full font-semibold ${sm.pill}">${esc(a.severity)}</span>
-            <span class="font-medium" style="color:var(--text-primary);">${esc(a.rule_name)}</span>
-            <span class="font-mono truncate min-w-0 flex-1" style="color:var(--text-muted);">${esc(a.file)}${a.line ? ' ' + esc(a.line) : ''}</span>
-          </button>`;
-      }).join('') : `<div class="px-5 py-3 border-t text-[11px]" style="border-color:var(--border); color:var(--text-muted);">${CS_DEV && CS_DEV.scanned_at ? 'No develop-only findings.' : 'develop has not been scanned yet.'}</div>`;
-      box.innerHTML = head + body;
     }
 
     function renderCsTable() {

@@ -429,9 +429,8 @@ def fetch_security_snapshot(
 
     cs_fallback: dict | None = None
     cs_live_ok = True
-    # Only the default branch (main) is read from GitHub. GitHub stopped scanning
-    # develop, so its alerts there are stale; develop comes from the dashboard's
-    # own CodeQL scan instead (see codeql_develop_scan.py).
+    # Only the default branch (main) is read from GitHub, matching GitHub's Code
+    # Scanning page. GitHub stopped scanning develop, so its alerts there are stale.
     try:
         cs_main = http_json(
             f"https://api.github.com/repos/{repo}/code-scanning/alerts?state=open&ref=refs/heads/main&per_page=100",
@@ -1340,15 +1339,6 @@ def build_reports_dashboard(
         if req_checks_cache.exists()
         else {k: list(v) for k, v in DEFAULT_REQUIRED_CHECKS.items()}
     )
-    # Latest CodeQL scan of develop (written by codeql_develop_scan.py in the
-    # scheduled job, or merged from the published page by shared_state.py).
-    codeql_develop_cache = cache_dir / "codeql_develop.json"
-    codeql_develop: dict | None = None
-    if codeql_develop_cache.exists():
-        try:
-            codeql_develop = json.loads(codeql_develop_cache.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            codeql_develop = None
 
     if refresh_live:
         token = load_gh_token()
@@ -1425,7 +1415,6 @@ def build_reports_dashboard(
         "sheetUrl": sheet_url or os.environ.get("SHEET_SHARE_URL", ""),
         "excelUrl": excel_url or os.environ.get("EXCEL_DOWNLOAD_URL", ""),
         "requiredChecks": required_checks,
-        "codeqlDevelop": codeql_develop,
         "snapshots": snaps,
         "newestPrs": newest_prs,
         "prDetails": pr_details,
