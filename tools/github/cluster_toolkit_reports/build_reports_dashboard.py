@@ -429,13 +429,12 @@ def fetch_security_snapshot(
 
     cs_fallback: dict | None = None
     cs_live_ok = True
+    # Only the default branch (main) is read from GitHub. GitHub stopped scanning
+    # develop, so its alerts there are stale; develop comes from the dashboard's
+    # own CodeQL scan instead (see codeql_develop_scan.py).
     try:
         cs_main = http_json(
             f"https://api.github.com/repos/{repo}/code-scanning/alerts?state=open&ref=refs/heads/main&per_page=100",
-            gh_headers,
-        )
-        cs_dev = http_json(
-            f"https://api.github.com/repos/{repo}/code-scanning/alerts?state=open&ref=refs/heads/develop&per_page=100",
             gh_headers,
         )
         cs_fixed = http_json(
@@ -456,14 +455,13 @@ def fetch_security_snapshot(
             file=sys.stderr,
         )
         cs_live_ok = False
-        cs_main, cs_dev, cs_fixed, cs_dismissed, analyses = [], [], [], [], []
+        cs_main, cs_fixed, cs_dismissed, analyses = [], [], [], []
         if cached_security and cached_security.get("code_scanning"):
             cs_fallback = cached_security["code_scanning"]
 
     main_nums = {a["number"] for a in cs_main}
-    dev_nums = {a["number"] for a in cs_dev}
     by_num: dict[int, dict] = {}
-    for bucket in (cs_fixed, cs_dismissed, cs_dev, cs_main):
+    for bucket in (cs_fixed, cs_dismissed, cs_main):
         for alert in bucket:
             by_num[alert["number"]] = alert
 
@@ -515,7 +513,7 @@ def fetch_security_snapshot(
             area = "Core CLI"
         else:
             area = path.split("/")[0] if "/" in path else "Repo"
-        branches = [b for b, s in (("main", main_nums), ("develop", dev_nums)) if num in s]
+        branches = ["main"] if num in main_nums else []
         if not branches:
             branches = [(inst.get("ref") or "").replace("refs/heads/", "") or "main"]
         all_cs.append(
@@ -760,7 +758,6 @@ def fetch_security_snapshot(
     cs_section = cs_fallback or {
         "open_count": len(open_cs),
         "main_open_count": len(cs_main),
-        "develop_open_count": len(cs_dev),
         "dismissed_count": sum(1 for r in all_cs if r["state"] == "dismissed"),
         "fixed_count": sum(1 for r in all_cs if r["state"] == "fixed"),
         "latest_analysis_at": (
@@ -1343,6 +1340,15 @@ def build_reports_dashboard(
         if req_checks_cache.exists()
         else {k: list(v) for k, v in DEFAULT_REQUIRED_CHECKS.items()}
     )
+    # Latest CodeQL scan of develop (written by codeql_develop_scan.py in the
+    # scheduled job, or merged from the published page by shared_state.py).
+    codeql_develop_cache = cache_dir / "codeql_develop.json"
+    codeql_develop: dict | None = None
+    if codeql_develop_cache.exists():
+        try:
+            codeql_develop = json.loads(codeql_develop_cache.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            codeql_develop = None
 
     if refresh_live:
         token = load_gh_token()
@@ -1419,6 +1425,7 @@ def build_reports_dashboard(
         "sheetUrl": sheet_url or os.environ.get("SHEET_SHARE_URL", ""),
         "excelUrl": excel_url or os.environ.get("EXCEL_DOWNLOAD_URL", ""),
         "requiredChecks": required_checks,
+        "codeqlDevelop": codeql_develop,
         "snapshots": snaps,
         "newestPrs": newest_prs,
         "prDetails": pr_details,

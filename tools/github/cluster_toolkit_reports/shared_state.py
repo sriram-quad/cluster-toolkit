@@ -201,19 +201,48 @@ def merge_security(cache_dir: Path, published_security: dict | None) -> bool:
     return True
 
 
+def merge_codeql_develop(cache_dir: Path, published_scan: dict | None) -> bool:
+    """Adopt the published develop scan when it is newer than the local copy.
+
+    Only the scheduled cloud job runs the develop scan; other publishers keep
+    its latest result instead of dropping it.
+    """
+    if not isinstance(published_scan, dict) or not published_scan.get("scanned_at"):
+        return False
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    path = cache_dir / "codeql_develop.json"
+    local: dict = {}
+    if path.exists():
+        try:
+            local = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            local = {}
+    if str(published_scan["scanned_at"]) <= str(local.get("scanned_at") or ""):
+        return False
+    path.write_text(json.dumps(published_scan, indent=2, ensure_ascii=False), encoding="utf-8")
+    return True
+
+
 def pull_shared_state(
     output_dir: Path, remote_url: str, branch: str = "gh-pages", token: str = ""
 ) -> dict:
-    """Merge the published dashboard's history and Code Scanning data locally."""
+    """Merge the published dashboard's history, Code Scanning and develop scan data locally."""
     state = fetch_published_state(remote_url, branch=branch, token=token)
     if state is None:
-        return {"published": False, "history_dates_merged": [], "code_scanning_adopted": False}
+        return {
+            "published": False,
+            "history_dates_merged": [],
+            "code_scanning_adopted": False,
+            "codeql_develop_adopted": False,
+        }
     merged = merge_history(output_dir / "history", state.get("snapshots") or [])
     adopted = merge_security(output_dir / "reports_cache", state.get("security"))
+    dev_adopted = merge_codeql_develop(output_dir / "reports_cache", state.get("codeqlDevelop"))
     return {
         "published": True,
         "history_dates_merged": merged,
         "code_scanning_adopted": adopted,
+        "codeql_develop_adopted": dev_adopted,
     }
 
 
