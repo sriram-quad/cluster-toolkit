@@ -3488,11 +3488,13 @@
         ? `No ${esc(st.csState)} Code Scanning alerts match these filters. <button type="button" onclick="resetCsF()" class="ml-1 font-semibold underline" style="color:var(--accent);">Back to Open Alerts</button>`
         : (st.csDateMode === 'exact_day'
           ? `0 CodeQL alerts were opened or closed on ${esc(fmtPrettyIso(activeDt))}. <button type="button" onclick="setCsReportDate('${activeDt}', 'report_date')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All ${getCsAlertsAsOf(activeDt).length} Open on ${esc(fmtPrettyIso(activeDt))}</button>`
+          : (st.csDateMode === 'report_date' && activeDt >= getCsLatestDate()
+            ? `No open Code Scanning alerts on main. This matches GitHub ("All alerts are resolved"). <button type="button" onclick="setCsState('fixed')" class="ml-1 font-semibold underline" style="color:var(--accent);">See Fixed Alerts</button>`
           : (st.csDateMode === 'report_date'
             ? `No Code Scanning alerts were open on ${esc(fmtPrettyIso(activeDt))}. <button type="button" onclick="setCsReportDate('', 'report_date')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show Latest Report</button>`
             : (csRangeSingle
               ? `0 CodeQL alerts were newly opened on ${esc(fmtPrettyIso(st.csDateFrom))}. <button type="button" onclick="setCsReportDate('${st.csDateFrom}', 'report_date')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All ${getCsAlertsAsOf(st.csDateFrom).length} Open on ${esc(fmtPrettyIso(st.csDateFrom))}</button>`
-              : `No Code Scanning alerts match this opened range. <button type="button" onclick="clearCalRange('cs')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All Dates</button>`)));
+              : `No Code Scanning alerts match this opened range. <button type="button" onclick="clearCalRange('cs')" class="ml-1 font-semibold underline" style="color:var(--accent);">Show All Dates</button>`))));
       document.getElementById('csTableBody').innerHTML = list.length ? list.map(a => {
         const sm = SEV[a.severity] || SEV.Medium;
         const closedShort = fmtDate(a.closed_iso, a.closed_on);
