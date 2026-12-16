@@ -16,14 +16,19 @@
 name: Cluster Toolkit Unified Reports Dashboard
 
 # [AUTO SCHEDULE]
-# Runs automatically every day (Monday-Sunday, all 7 days) at 11:30 UTC (5:00 PM Asia/Kolkata)
+# Runs three times a day (every day, Mon-Sun) around 2 PM, 5 PM and 8 PM Asia/Kolkata.
+# GitHub often starts scheduled runs hours late, so extra runs make an evening
+# update likely even when no workstation is on. Repeated runs are safe: the
+# newest data for each date is kept.
 # once merged into the repository's default branch.
 # Also runs on pull requests touching the reports tooling and supports manual
 # one-click runs from the Actions tab (workflow_dispatch).
 # yamllint disable-line rule:truthy
 on:
   schedule:
-  - cron: "30 11 * * *"  # Every day (Mon-Sun) 5:00 PM Asia/Kolkata (11:30 UTC)
+  - cron: "23 8 * * *"   # ~1:53 PM Asia/Kolkata (early run; GitHub often starts schedules late)
+  - cron: "23 11 * * *"  # ~4:53 PM Asia/Kolkata (main 5 PM run)
+  - cron: "23 14 * * *"  # ~7:53 PM Asia/Kolkata (backup if earlier runs are delayed)
   pull_request:
     paths:
     - "tools/github/cluster_toolkit_reports/**"

@@ -57,12 +57,13 @@ using only the Python 3 standard library (zero third-party dependencies).
 
 ## Daily GitHub Actions Triggering
 
-GitHub Actions only runs `on: schedule` (`cron: "30 11 * * *"`, every day
-Monday–Sunday at 5:00 PM Asia/Kolkata) from the repository's **default branch**
+GitHub Actions only runs `on: schedule` (three runs a day, every day:
+`23 8`, `23 11` and `23 14` UTC, about 2 PM, 5 PM and 8 PM Asia/Kolkata) from the repository's **default branch**
 (`develop` or `main`). Once merged into the default branch:
 
-1. The workflow triggers automatically every day (Mon–Sun) at `11:30 UTC`
-   (`5:00 PM Asia/Kolkata`).
+1. The workflow triggers automatically three times every day (Mon–Sun). GitHub
+   often starts scheduled runs late; repeated runs are safe because the newest
+   data for each date is kept.
 2. It collects open external PRs (`New < 14d` and `Stale 14–100d`), builds the
    cleaned 11-column Excel tracker (`New PRs (Under 14d)` & `Stale PRs (14-100d)`
    tabs) and daily text report, fetches live Required status checks + CodeQL +
