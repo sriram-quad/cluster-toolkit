@@ -1091,3 +1091,5 @@ def test_dashboard_template_has_develop_scan_ui():
     assert "csDevScanBadge" in tpl
     assert "develop scan finding" in tpl
     assert "develop_dismissed_on_github" in tpl
+    assert "csDevSection" in tpl
+    assert "CS.alerts = mainOpen;" in tpl

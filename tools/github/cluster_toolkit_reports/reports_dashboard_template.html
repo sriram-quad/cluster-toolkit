@@ -513,6 +513,9 @@
             </table>
           </div>
         </div>
+
+        <!-- develop scan findings: shown separately and not counted, because GitHub does not scan develop -->
+        <div id="csDevSection" class="bento-card overflow-hidden"></div>
       </section>
 
       <!-- =============================================================== -->
@@ -670,6 +673,7 @@
     // Code Scanning per branch: main comes from GitHub Code Scanning; develop comes
     // from this dashboard's own daily CodeQL scan, because GitHub no longer scans it.
     const CS_DEV = DATA.codeqlDevelop || null;
+    const CS_DEV_ROWS = [];
     (function mergeDevelopScan() {
       const onMain = a => String(a.branches || '').split(',').map(s => s.trim()).includes('main');
       const mainOpen = (CS.alerts || []).filter(onMain);
@@ -723,10 +727,13 @@
           source: 'develop_scan'
         });
       });
-      CS.alerts = mainOpen.concat(devRows);
+      // Counts, filters and Immediate Attention use GitHub (main) only, so they
+      // match GitHub's Code Scanning page. develop findings are listed apart.
+      CS.alerts = mainOpen;
       CS.main_open_count = mainOpen.length;
-      CS.develop_open_count = devAlerts.length;
+      CS.develop_open_count = devRows.length;
       CS.open_count = CS.alerts.length;
+      CS_DEV_ROWS.push(...devRows);
     })();
     function devScanStatusText() {
       if (!CS_DEV || !CS_DEV.scanned_at) return 'develop: not scanned yet';
@@ -3279,7 +3286,8 @@
     function resetCsF() { st.csState = 'open'; st.csSev = 'all'; st.csRule = 'all'; st.csArea = 'all'; document.getElementById('csBranch').value = 'all'; renderCsView(); }
 
     function openCsDrawer(num) {
-      const a = getCsPool().find(x => x.number === num) || (CS.alerts || []).find(x => x.number === num);
+      const a = getCsPool().find(x => x.number === num) || (CS.alerts || []).find(x => x.number === num)
+        || CS_DEV_ROWS.find(x => x.number === num);
       if (!a) return;
       const sm = SEV[a.severity] || SEV.Medium;
       const isDevScan = a.source === 'develop_scan';
@@ -3391,7 +3399,7 @@
             ? `Opened or closed on ${fmtPrettyIso(activeDt)} · ${mainN} main · ${devN} develop`
             : (isHistDate
               ? `Report as of ${fmtPrettyIso(activeDt)} · ${mainN} main · ${devN} develop`
-              : (csRangeActive ? `Filtered (${alerts.length} of ${(CS.alerts || []).length}) · ${mainN} main · ${devN} develop` : `${totH} incl. closed · ${CS.main_open_count} on main · ${CS.develop_open_count} on develop`)),
+              : (csRangeActive ? `Filtered (${alerts.length} of ${(CS.alerts || []).length}) · ${mainN} main · ${devN} develop` : `${totH} incl. closed · main (same as GitHub)`)),
           delta: (isHistDate || isExactDay)
             ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-blue">${esc(fmtPrettyIso(activeDt).replace(', 2026', ''))}</span>`
             : (csRangeActive ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-blue">Date Filter</span>' : ''),
@@ -3421,6 +3429,29 @@
 
       renderCsDatePresets();
       renderCsTable();
+      renderCsDevSection();
+    }
+
+    function renderCsDevSection() {
+      const box = document.getElementById('csDevSection');
+      if (!box) return;
+      const rows = CS_DEV_ROWS;
+      const hidden = CS.develop_dismissed_on_github || 0;
+      const head = `<div class="px-5 py-3.5 border-b flex flex-wrap items-center justify-between gap-2" style="border-color:var(--border);">
+          <div class="text-xs font-semibold" style="color:var(--text-primary);">develop scan · not on GitHub yet <span class="tabular-nums" style="color:var(--text-muted);">(${rows.length})</span></div>
+          <span class="text-[11px]" style="color:var(--text-muted);">${esc(devScanStatusText())}</span>
+        </div>
+        <div class="px-5 py-2.5 text-[11px]" style="color:var(--text-muted);">GitHub Code Scanning only checks main, so these are not counted above. They come from this dashboard's daily CodeQL scan of develop${hidden ? ` (${hidden} already dismissed on GitHub are hidden)` : ''}. They appear on GitHub only if they reach main.</div>`;
+      const body = rows.length ? rows.map(a => {
+        const sm = SEV[a.severity] || SEV.Medium;
+        return `<button type="button" onclick="openCsDrawer(${a.number})" class="t-row w-full text-left flex flex-wrap items-center gap-3 px-5 py-2 border-t text-[11px]" style="border-color:var(--border);">
+            <span class="font-mono font-semibold w-10" style="color:var(--accent);">${esc(a.alert_id)}</span>
+            <span class="px-2 py-0.5 rounded-full font-semibold ${sm.pill}">${esc(a.severity)}</span>
+            <span class="font-medium" style="color:var(--text-primary);">${esc(a.rule_name)}</span>
+            <span class="font-mono truncate min-w-0 flex-1" style="color:var(--text-muted);">${esc(a.file)}${a.line ? ' ' + esc(a.line) : ''}</span>
+          </button>`;
+      }).join('') : `<div class="px-5 py-3 border-t text-[11px]" style="border-color:var(--border); color:var(--text-muted);">${CS_DEV && CS_DEV.scanned_at ? 'No develop-only findings.' : 'develop has not been scanned yet.'}</div>`;
+      box.innerHTML = head + body;
     }
 
     function renderCsTable() {
