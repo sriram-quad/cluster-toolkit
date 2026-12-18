@@ -482,8 +482,8 @@
           <div class="px-5 py-3.5 border-b flex flex-col lg:flex-row lg:items-center justify-between gap-3" style="border-color: var(--border);">
             <div class="flex flex-wrap items-center gap-2">
               <div id="csStateSeg" class="inline-flex p-0.5 rounded-xl" style="background-color: var(--bg-subtle); border: 1px solid var(--border);"></div>
-              <select id="csBranch" onchange="renderCsTable()"
-                class="px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer"
+              <select id="csBranch" onchange="renderCsTable()" aria-hidden="true"
+                class="hidden px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer"
                 style="background-color: var(--bg-subtle); color: var(--text-primary); border: 1px solid var(--border);">
                 <option value="all">Branch: All</option>
                 <option value="main">Branch: main</option>
@@ -3308,6 +3308,12 @@
       return getDateFilteredCsAlerts();
     }
 
+    function csRuleSummary(list, sev) {
+      const names = [...new Set(list.filter(a => a.severity === sev).map(a => a.rule_name || a.rule_id).filter(Boolean))];
+      if (!names.length) return `No open ${sev} alerts`;
+      return names.slice(0, 2).join(', ') + (names.length > 2 ? ` +${names.length - 2} more` : '');
+    }
+
     function renderCsView() {
       const latDt = getCsLatestDate();
       const activeDt = getCsActiveReportDate();
@@ -3321,8 +3327,6 @@
       const closedStats = { fixed: fixedList.length, dismissed: dismissedList.length };
       const hi = alerts.filter(a => a.severity === 'High').length;
       const med = alerts.filter(a => a.severity === 'Medium').length;
-      const mainN = alerts.filter(a => (a.branches || '').includes('main')).length;
-      const devN = alerts.filter(a => (a.branches || '').includes('develop')).length;
       const totH = alerts.length + closedStats.fixed + closedStats.dismissed;
       const fixPct = Math.round((closedStats.fixed / Math.max(1, totH)) * 100);
 
@@ -3330,18 +3334,18 @@
         bentoKpiHtml({
           label: isExactDay ? 'Events on Date' : 'Overall Alerts', val: alerts.length,
           sub: isExactDay
-            ? `Opened or closed on ${fmtPrettyIso(activeDt)} · ${mainN} main · ${devN} develop`
+            ? `Opened or closed on ${fmtPrettyIso(activeDt)}`
             : (isHistDate
-              ? `Report as of ${fmtPrettyIso(activeDt)} · ${mainN} main · ${devN} develop`
-              : (csRangeActive ? `Filtered (${alerts.length} of ${(CS.alerts || []).length}) · ${mainN} main · ${devN} develop` : `${totH} incl. closed · main (same as GitHub)`)),
+              ? `Report as of ${fmtPrettyIso(activeDt)}`
+              : (csRangeActive ? `Filtered (${alerts.length} of ${(CS.alerts || []).length})` : `${alerts.length} open · ${closedStats.fixed} fixed · ${closedStats.dismissed} dismissed · ${totH} total`)),
           delta: (isHistDate || isExactDay)
             ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-blue">${esc(fmtPrettyIso(activeDt).replace(', 2026', ''))}</span>`
             : (csRangeActive ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-blue">Date Filter</span>' : ''),
           progress: Math.round((alerts.length / Math.max(1, totH)) * 100),
           color: '#2563eb', active: st.csState === 'open' && st.csSev === 'all', onclick: "st.csState='open'; st.csSev='all'; renderCsView()"
         }),
-        bentoKpiHtml({ label: 'High Severity', val: hi, sub: 'DOM XSS & high-risk findings', progress: Math.round((hi / Math.max(1, alerts.length)) * 100), color: '#e11d48', active: st.csState === 'open' && st.csSev === 'High', onclick: "st.csState='open'; st.csSev='High'; renderCsView()" }),
-        bentoKpiHtml({ label: 'Medium Severity', val: med, sub: 'HTML injection, jQuery & socket', progress: Math.round((med / Math.max(1, alerts.length)) * 100), color: '#d97706', active: st.csState === 'open' && st.csSev === 'Medium', onclick: "st.csState='open'; st.csSev='Medium'; renderCsView()" }),
+        bentoKpiHtml({ label: 'High Severity', val: hi, sub: csRuleSummary(alerts, 'High'), progress: Math.round((hi / Math.max(1, alerts.length)) * 100), color: '#e11d48', active: st.csState === 'open' && st.csSev === 'High', onclick: "st.csState='open'; st.csSev='High'; renderCsView()" }),
+        bentoKpiHtml({ label: 'Medium Severity', val: med, sub: csRuleSummary(alerts, 'Medium'), progress: Math.round((med / Math.max(1, alerts.length)) * 100), color: '#d97706', active: st.csState === 'open' && st.csSev === 'Medium', onclick: "st.csState='open'; st.csSev='Medium'; renderCsView()" }),
         bentoKpiHtml({ label: isHistDate ? 'Fixed (Up to Date)' : 'Historical Fixed', val: closedStats.fixed, sub: `${fixPct}% fixed · ${closedStats.dismissed} dismissed`, delta: `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-green">${fixPct}%</span>`, progress: fixPct, color: '#059669', active: st.csState === 'fixed' || st.csState === 'dismissed', onclick: "setCsState(st.csState === 'fixed' ? 'open' : 'fixed')" })
       ].join('');
 

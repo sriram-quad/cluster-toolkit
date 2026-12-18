@@ -946,5 +946,5 @@ def test_dashboard_template_shows_main_only_code_scanning():
         encoding="utf-8"
     )
     assert "keepMainOnly" in tpl
-    assert "main (same as GitHub)" in tpl
+    assert "csRuleSummary" in tpl
     assert "codeqlDevelop" not in tpl
