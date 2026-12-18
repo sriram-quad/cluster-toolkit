@@ -3656,7 +3656,7 @@
           color: '#2563eb', active: curSev === 'all', onclick: "document.getElementById('vulnSev').value='all'; renderVulnView()"
         }),
         bentoKpiHtml({ label: 'Critical', val: sevs.Critical || 0, sub: 'Immediate upgrade target', delta: (sevs.Critical || 0) ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold pill-crit">Urgent</span>' : '', progress: Math.round(((sevs.Critical || 0) / Math.max(1, alerts.length)) * 100), color: '#dc2626', active: curSev === 'Critical', onclick: "document.getElementById('vulnSev').value='Critical'; renderVulnView()" }),
-        bentoKpiHtml({ label: 'High', val: sevs.High || 0, sub: 'ansible-core, cryptography, filelock, pyasn1', progress: Math.round(((sevs.High || 0) / Math.max(1, alerts.length)) * 100), color: '#e11d48', active: curSev === 'High', onclick: "document.getElementById('vulnSev').value='High'; renderVulnView()" }),
+        bentoKpiHtml({ label: 'High', val: sevs.High || 0, sub: [...new Set(alerts.filter(x => x.severity === 'High').map(x => String(x.package || '').split('/').pop()))].join(', ') || 'None open', progress: Math.round(((sevs.High || 0) / Math.max(1, alerts.length)) * 100), color: '#e11d48', active: curSev === 'High', onclick: "document.getElementById('vulnSev').value='High'; renderVulnView()" }),
         bentoKpiHtml({ label: 'Medium & Low', val: (sevs.Medium || 0) + (sevs.Low || 0), sub: `${sevs.Medium || 0} Medium · ${sevs.Low || 0} Low`, progress: Math.round((((sevs.Medium || 0) + (sevs.Low || 0)) / Math.max(1, alerts.length)) * 100), color: '#d97706', active: curSev === 'Medium', onclick: "document.getElementById('vulnSev').value='Medium'; renderVulnView()" })
       ].join('');
 
